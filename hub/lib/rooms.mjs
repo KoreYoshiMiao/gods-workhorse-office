@@ -164,6 +164,16 @@ export class RoomStore {
     return this.rooms.find((room) => room.id === id) ?? null;
   }
 
+  findByName(name) {
+    const target = typeof name === "string" ? name.trim().toLowerCase() : "";
+    if (!target) return null;
+    return (
+      this.rooms.find((room) => room.name.trim().toLowerCase() === target) ||
+      this.rooms.find((room) => room.name.trim().toLowerCase().includes(target)) ||
+      null
+    );
+  }
+
   require(id) {
     const room = this.get(id);
     if (!room) throw new RoomError(404, "房间不存在");
@@ -222,6 +232,7 @@ export class RoomStore {
       const message = {
         id: entry.id || randomUUID(),
         role: entry.role,
+        sender: entry.sender ?? null,
         engine: entry.engine ?? null,
         content: typeof entry.content === "string" ? entry.content : "",
         images: Array.isArray(entry.images) ? entry.images : [],

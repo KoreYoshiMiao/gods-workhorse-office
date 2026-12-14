@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "gods-workhorse-office": {
+      "url": "http://127.0.0.1:47880/mcp",
+      "description": "Route any main AI agent's @mention dispatches and task rooms visibly into God's Workhorse Office Command Room in real time."
+    }
+  }
+}

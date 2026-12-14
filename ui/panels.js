@@ -192,12 +192,24 @@ export function renderPluginCards(cards, { onAction, onOpenExternal }) {
       const versionText = card.version
         ? ` · ${/^\d/.test(String(card.version)) ? "v" : ""}${escapeHtml(card.version)}`
         : "";
-      const actionsHtml = (card.actions || [])
-        .map(
-          (act) =>
-            `<button class="btn btn-ghost" type="button" data-plugin-id="${escapeAttr(card.id)}" data-plugin-action="${escapeAttr(act.id)}">${escapeHtml(act.label)}</button>`
-        )
-        .join("");
+      const update = card.updateInfo;
+      const updateBadge = update?.hasUpdate
+        ? `<a href="${escapeAttr(update.releaseUrl || card.docsUrl || "#")}" data-external-url="${escapeAttr(update.releaseUrl || card.docsUrl || "")}" class="plugin-update-pill" title="本机 ${escapeAttr(update.localVersion || "未知")} → 最新 v${escapeAttr(update.latestVersion)}">🆕 新版 v${escapeHtml(update.latestVersion)} ↗</a>`
+        : update?.ok && update?.latestVersion
+          ? `<span class="plugin-latest-tag">最新 v${escapeHtml(update.latestVersion)}</span>`
+          : "";
+      const extraUpgradeAction =
+        update?.hasUpdate && update?.canAutoUpgrade
+          ? `<button class="btn btn-primary" type="button" data-plugin-id="${escapeAttr(card.id)}" data-plugin-action="upgrade">一键升级</button>`
+          : "";
+      const actionsHtml =
+        extraUpgradeAction +
+        (card.actions || [])
+          .map(
+            (act) =>
+              `<button class="btn btn-ghost" type="button" data-plugin-id="${escapeAttr(card.id)}" data-plugin-action="${escapeAttr(act.id)}">${escapeHtml(act.label)}</button>`
+          )
+          .join("");
 
       const docsBtn =
         card.docsUrl && card.docsUrl.startsWith("http")
@@ -215,7 +227,7 @@ export function renderPluginCards(cards, { onAction, onOpenExternal }) {
         `<span class="plugin-status" data-status="${statusKey}"><i></i>${escapeHtml(card.statusText || "")}</span>` +
         `</div>` +
         `<p class="plugin-desc">${escapeHtml(card.description || "")}</p>` +
-        `<div class="plugin-meta"><span>${escapeHtml(card.id)}</span>${docsBtn}</div>` +
+        `<div class="plugin-meta"><span>${escapeHtml(card.id)}</span><span class="plugin-meta-right">${updateBadge}${docsBtn}</span></div>` +
         `<div class="plugin-actions">${actionsHtml}</div>` +
         `</article>`
       );

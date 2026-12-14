@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13"
+
+      - name: Syntax check backend, services, extensions, UI & CLI
+        shell: pwsh
+        run: |
+          npm run check
+          node --check ui/app.js
+          node --check ui/panels.js
+          node --check ui/avatars.js
+          node --check ui/markdown.js
+          node --check scripts/office-dispatch.mjs
+
+      - name: PowerShell script syntax check
+        shell: pwsh
+        run: |
+          $t = $null; $e = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile('scripts/start-agenthub.ps1', [ref]$t, [ref]$e)
+          if ($e.Count -gt 0) {
+            $e | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host "PowerShell syntax OK ($($t.Count) tokens)"
+
+      - name: Privacy & leak scan
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/scan-privacy.ps1

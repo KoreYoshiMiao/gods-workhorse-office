@@ -153,6 +153,8 @@ const state = {
   healthSnapshot: null,
   updateInfo: null,
   updateToastShown: false,
+  pluginUpdates: null,
+  unreadRooms: new Set(),
   plugins: [],
   happyConfig: null,
   mentionMenu: {
@@ -669,13 +671,63 @@ function connectSse() {
   const handlePayload = (event) => {
     try {
       const data = JSON.parse(event.data);
-      if (data?.type === "agent_state") applyAgentSnapshot(data);
+      if (data?.type === "agent_state") {
+        applyAgentSnapshot(data);
+      } else if (data?.type === "room_list") {
+        void refreshRooms(state.activeRoomId);
+        if (data.action === "created" && data.source && data.source !== "ui" && data.room?.name) {
+          state.unreadRooms.add(data.roomId);
+          showToast(
+            currentLang === "en"
+              ? `New task room opened by ${data.source}: ${data.room.name}`
+              : `🆕 ${data.source} 新开任务房间：「${data.room.name}」`,
+            "ok",
+            3600
+          );
+        }
+      } else if (data?.type === "room_message" && data.message) {
+        const msg = data.message;
+        if (data.roomId === state.activeRoomId) {
+          // Drop matching optimistic placeholders once real server message arrives
+          if (msg.role === "user") {
+            state.optimistic = state.optimistic.filter(
+              (o) => !(o.roomId === data.roomId && o.role === "user" && o.content === msg.content)
+            );
+          } else if (msg.role === "agent" && msg.engine) {
+            state.optimistic = state.optimistic.filter(
+              (o) => !(o.roomId === data.roomId && o.role === "agent" && o.engine === msg.engine)
+            );
+          }
+          const idx = state.messages.findIndex((m) => m.id === msg.id);
+          if (idx >= 0) state.messages[idx] = msg;
+          else state.messages.push(msg);
+          renderTimeline();
+        } else {
+          state.unreadRooms.add(data.roomId);
+          renderRoomList();
+        }
+        // Notify operator when an external main agent dispatches visibly
+        if (data.op === "append" && msg.role === "user" && msg.sender && msg.sender !== "user") {
+          const sEng = getEngine(msg.sender);
+          const sName = sEng ? engineDisplay(sEng, currentLang).name : msg.sender;
+          showToast(
+            currentLang === "en"
+              ? `${sName} dispatched in ${data.roomName || "Command Room"}`
+              : `📡 ${sName} 在「${String(data.roomName || "主调度室").replace(/^🧭\s*/, "")}」发起了新派单`,
+            "ok",
+            3200
+          );
+        }
+        void refreshRooms(state.activeRoomId);
+      }
     } catch {
       // ignore
     }
   };
 
   eventSource.addEventListener("agent_state", handlePayload);
+  eventSource.addEventListener("room_list", handlePayload);
+  eventSource.addEventListener("room_message", handlePayload);
   eventSource.onmessage = handlePayload;
 }
 
@@ -691,11 +743,13 @@ function renderRoomList() {
   list.innerHTML = state.rooms
     .map((room) => {
       const active = room.id === state.activeRoomId;
+      if (active) state.unreadRooms.delete(room.id);
+      const unread = !active && state.unreadRooms.has(room.id);
       const rawClean = String(room.name || "").replace(/^🧭\s*/, "");
       const cleanName = currentLang === "en" && rawClean === "主调度室" ? "Main Command Room" : rawClean;
       return (
-        `<li class="room-item${active ? " is-active" : ""}" data-room-id="${escapeAttr(room.id)}">` +
-        `<span class="room-item-name" title="${escapeAttr(cleanName)}">${escapeHtml(cleanName)}</span>` +
+        `<li class="room-item${active ? " is-active" : ""}${unread ? " has-unread" : ""}" data-room-id="${escapeAttr(room.id)}">` +
+        `<span class="room-item-name" title="${escapeAttr(cleanName)}">${unread ? '<i class="room-unread-dot"></i>' : ""}${escapeHtml(cleanName)}</span>` +
         `<span class="room-item-meta">${escapeHtml(String(room.messageCount ?? 0))}</span>` +
         `<span class="room-item-actions">` +
         `<button class="icon-btn" type="button" data-room-rename="${escapeAttr(room.id)}" title="重命名">✎</button>` +
@@ -867,9 +921,17 @@ function renderTimeline() {
 
       const disp = engine ? engineDisplay(engine, currentLang) : null;
       const color = isUser ? "#38bdf8" : isSystem ? "#f59e0b" : engine?.color || "#818cf8";
+      const senderEng = isUser && msg.sender && msg.sender !== "user" ? getEngine(msg.sender) : null;
+      const senderDisp = senderEng ? engineDisplay(senderEng, currentLang) : null;
       let avatarHtml;
       if (isUser) {
-        avatarHtml = `<span class="avatar avatar--badge" style="--av:36px;--av-color:#38bdf8;font-size:12px;font-weight:600;color:#93dcff;">${currentLang === "en" ? "Me" : "我"}</span>`;
+        if (senderEng) {
+          avatarHtml = renderAvatar(senderEng.id, { size: 36, state: liveStateOf(senderEng.id) });
+        } else if (msg.sender && msg.sender !== "user") {
+          avatarHtml = `<span class="avatar avatar--badge" style="--av:36px;--av-color:#7c5cff;font-size:11px;font-weight:700;color:#c4b5fd;">${escapeHtml(String(msg.sender).slice(0, 3).toUpperCase())}</span>`;
+        } else {
+          avatarHtml = `<span class="avatar avatar--badge" style="--av:36px;--av-color:#38bdf8;font-size:12px;font-weight:600;color:#93dcff;">${currentLang === "en" ? "Me" : "我"}</span>`;
+        }
       } else if (isSystem) {
         avatarHtml = `<span class="avatar avatar--badge" style="--av:36px;--av-color:#f59e0b;font-size:12px;font-weight:600;color:#fcd34d;">@</span>`;
       } else {
@@ -878,7 +940,11 @@ function renderTimeline() {
       }
 
       const author = isUser
-        ? (currentLang === "en" ? "You" : "你")
+        ? senderDisp
+          ? `${senderDisp.name} · ${currentLang === "en" ? "Dispatch" : "派单"}`
+          : msg.sender && msg.sender !== "user"
+            ? `${msg.sender} · ${currentLang === "en" ? "Dispatch" : "派单"}`
+            : (currentLang === "en" ? "You" : "你")
         : isSystem
           ? (currentLang === "en" ? "Strict Router Hint" : "精准路由提示")
           : disp?.name || msg.engine || (currentLang === "en" ? "Engine" : "引擎");
@@ -1396,13 +1462,45 @@ async function sendMessage() {
    -------------------------------------------------------------------------- */
 async function refreshPlugins() {
   try {
-    state.plugins = await api("/api/plugins");
+    const raw = await api("/api/plugins");
+    const items = state.pluginUpdates?.items || {};
+    state.plugins = raw.map((c) => ({
+      ...c,
+      updateInfo: items[c.id] || null,
+    }));
     renderPluginCards(state.plugins, {
       onAction: runPluginAction,
       onOpenExternal: (url) => shell?.openExternal(url)
     });
   } catch (err) {
     showToast(`加载插件列表失败：${err.message}`, "error");
+  }
+}
+
+async function checkUpstreamPluginUpdates(force = true) {
+  const btn = document.getElementById("btn-check-plugin-updates");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api(force ? "/api/plugins/updates?force=1" : "/api/plugins/updates");
+    state.pluginUpdates = res;
+    await refreshPlugins();
+    if (force) {
+      showToast(
+        res?.updatesCount > 0
+          ? (currentLang === "en"
+              ? `Found ${res.updatesCount} upstream plugin update(s)!`
+              : `发现 ${res.updatesCount} 个上游插件有新版本！`)
+          : (currentLang === "en"
+              ? "All checked upstream plugins are up to date"
+              : "已检上游插件均为最新版本"),
+        "ok",
+        3200
+      );
+    }
+  } catch (err) {
+    if (force) showToast(`检查插件更新失败：${err.message}`, "warn");
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -1761,6 +1859,7 @@ function bindEvents() {
   });
 
   document.getElementById("btn-refresh-plugins")?.addEventListener("click", () => void refreshPlugins());
+  document.getElementById("btn-check-plugin-updates")?.addEventListener("click", () => void checkUpstreamPluginUpdates(true));
   document.getElementById("btn-save-happy")?.addEventListener("click", () => void saveHappyConfig());
   document.getElementById("btn-toggle-console")?.addEventListener("click", () => {
     document.getElementById("console")?.classList.toggle("is-collapsed");

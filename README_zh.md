@@ -1,6 +1,14 @@
 <div align="center">
   <img src="./assets/icon.png" alt="上帝的牛马办公室 · AgentHub Mesh" width="128" height="128" />
   <h1>上帝的牛马办公室 · AgentHub Mesh</h1>
+  <p>
+    <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/releases"><img src="https://img.shields.io/github/v/release/KoreYoshiMiao/gods-workhorse-office?color=7c5cff&label=Release" alt="Release" /></a>
+    <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/actions/workflows/ci.yml"><img src="https://github.com/KoreYoshiMiao/gods-workhorse-office/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/stargazers"><img src="https://img.shields.io/github/stars/KoreYoshiMiao/gods-workhorse-office?style=flat&color=f59e0b" alt="Stars" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981.svg" alt="License MIT" /></a>
+    <img src="https://img.shields.io/badge/Windows-10%2F11_x64-0ea5e9.svg" alt="Windows" />
+    <img src="https://img.shields.io/badge/Node-%3E%3D22.13-22c55e.svg" alt="Node 22.13+" />
+  </p>
   <p><strong>操作员坐镇上帝视角，选定总指挥当监工，五位 AI 牛马同窗待命——@ 谁谁干活。</strong></p>
   <p><em>God's Workhorse Office (AgentHub Mesh) — Five teammates, one window. Mention one, and only that one gets to work.</em></p>
   <p>
@@ -55,7 +63,7 @@ AgentHub Mesh 并不是简单的网页套壳，而是针对真实多 Agent 桌�
 
 ### 2. 多端调度体系 + 盘活网页端额度 & 无损素材回传（`hub/` + `services/` + `templates/`）
 
-- **总指挥室一键派五端 + 配合 `cospan`/MCP 模板正向反向互调**：v0.1 总指挥室支持在 5 位引擎中随时选定当前总指挥（监工）并一键 `@` 派单给任意一端；同时配合本机 `cospan` 与本地 MCP 桥接（`GemBridge` / `gemini-web-bridge` / `muse-quota-guard` / `mcp-stdio-proxy`，配置与提示词模板见 [`templates/`](./templates/)），可在你自己的 Antigravity / Codex / DSH / Happy 之间实现正向与反向跨端互调（Hub 原生 `/mcp` 反向入口亦已排入 v0.2）。
+- **总指挥室一键派五端 + `v0.1.2` 原生反向 `/mcp` 可视化调度中枢**：不仅支持在桌面端选定总指挥 `@` 派五端，还内置标准 **Streamable HTTP MCP 入口 `http://127.0.0.1:47880/mcp`**（暴露 `office_list_rooms` / `office_create_room` / `office_dispatch` / `office_read_room`）与零依赖 CLI `scripts/office-dispatch.mjs`（即插模板见 [`templates/office-mcp-snippet.json`](./templates/office-mcp-snippet.json)）。以后**任何外部主控 Agent（Antigravity / Codex / DSH / Claude / Happy）发起跨端派单或新开任务房间，都会通过 SSE 实时呈现在你的总指挥室面板中**（带派单人头像与目标萌宠实时干活状态），告别黑盒后台调度！
 - **把网页端额度盘活成 Agent 本地工具**：直接复用你已登录的 **Gemini 网页端额度**（对话 + 生图）与 **Meta Muse 网页端免费周额度**（对话 + 生图 + 生视频），免额外买昂贵云端 API；并可直接使用 **Muse4AI 原生多账号切换与代理池** 接力免费额度。
 - **出门也能手机远程操控（借用 Happy 手机端）**：v0.1 无需等到 v1.0 PWA！只要在「插件与部署库」的 Happy 热配置里启用 `cospan`、`GemBridge`、`gemini_web`、`muse4ai` 等本地 MCP，出门在外打开 **Happy 手机 App（iOS / Android）** 就能直接远程指挥电脑上的五位引擎继续写代码、查资料或出图。
 - **生图 / 生视频无损拿回本地**：Gemini 网页端生成的高清图由扩展桥**无损落盘回本地**并在总指挥室灯箱直接预览；Muse4AI 原生将生图与生视频成品无损保存至本地工作区，方便创作者与开发者立刻二次剪辑、排版或交给下一位 Agent 接着干活。
@@ -79,7 +87,7 @@ AgentHub Mesh 并不是简单的网页套壳，而是针对真实多 Agent 桌�
 - **Gemini 增强版 Chrome 扩展（v1.2.1）**：修复中英文「发送 / Send」按钮兼容、支持生成图片自动回传落盘，并新增 **Manifest V3 `chrome.alarms` 定时心跳保活**，长时间静置不掉线。
 - **防封串行共享桥（`127.0.0.1:8085/8086`）**：严格单并发 FIFO 队列、5 秒强制冷却、遇到 429 绝不疯狂重试。
 - **一键全开启（`scripts/start-agenthub.ps1` + 顶栏「一键全启动」）**：启动脚本一键拉起 Hub / Gemini 桥 / Muse 守卫 / GemBridge 与原生桌面壳，桌面壳启动后自动静默预热已安装的 Happy / Muse4AI / Gemini，也可随时点顶栏「一键全启动」补拉。
-- **内置图形化「系统体检」与「隐私扫描」**：左侧底栏提供一键体检弹窗（实时诊断 5 项服务与宿主进程）与一键隐私扫描面板。
+- **内置「系统体检一键修复 + GitHub 自动更新 + 上游插件查更新」**：左侧底栏「系统体检」支持**一键自动修复**离线后台服务，以及自动对比 GitHub 仓库更新并安全快进拉取（绝不覆盖本地修改）；「插件与部署库」支持一键检测 `GemBridge` / `cospan` / `Muse4AI` / `Happy` 等上游插件新版并快捷升级。
 
 ### 6. 可复现简体中文补丁 + 零明文代理 + 隐私门禁
 - **可复现简体中文补丁与安全校验（`patches/`）**：不分发任何上游 `app.asar` 或闭源二进制；提供 **Muse4AI 2,386 条动态键名简体中文补丁**（一键重打、随时还原），同时提供 Happy DOM 汉化脚本（内建 Electron `EnableEmbeddedAsarIntegrityValidation` 完整性熔断检测——遇到启用硬校验的官方签名包会自动安全跳过、绝不破坏软件，日常配置由内置全中文「Happy 快捷配置」面板接管）。

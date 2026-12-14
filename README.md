@@ -1,6 +1,14 @@
 <div align="center">
   <img src="./assets/icon.png" alt="God's Workhorse Office · AgentHub Mesh" width="128" height="128" />
   <h1>God's Workhorse Office · AgentHub Mesh</h1>
+  <p>
+    <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/releases"><img src="https://img.shields.io/github/v/release/KoreYoshiMiao/gods-workhorse-office?color=7c5cff&label=Release" alt="Release" /></a>
+    <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/actions/workflows/ci.yml"><img src="https://github.com/KoreYoshiMiao/gods-workhorse-office/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+    <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/stargazers"><img src="https://img.shields.io/github/stars/KoreYoshiMiao/gods-workhorse-office?style=flat&color=f59e0b" alt="Stars" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981.svg" alt="License MIT" /></a>
+    <img src="https://img.shields.io/badge/Windows-10%2F11_x64-0ea5e9.svg" alt="Windows" />
+    <img src="https://img.shields.io/badge/Node-%3E%3D22.13-22c55e.svg" alt="Node 22.13+" />
+  </p>
   <p><strong>You sit in the God seat, your chosen Lead acts as Overseer, and five AI workhorses stand by — mention one, and only that one gets to work.</strong></p>
   <p><em>上帝的牛马办公室（AgentHub Mesh）— 五位小伙伴，一个窗口，@ 谁谁干活。</em></p>
   <p>
@@ -56,7 +64,7 @@ Running **Codex**, **Antigravity**, **DeepSeek Harness (DSH)**, **Gemini Web**, 
    - Compiles locally in ~2 seconds using Windows' built-in `csc.exe` (no Visual Studio needed).
    - Zero cross-process `SetParent` and zero Electron white screens: preserves original `GWL_STYLE` (never breaking Chromium's DirectComposition swapchain), clips outer OS window frames via `SetWindowRgn`, hides extra taskbar buttons via `GWLP_HWNDPARENT` + `WS_EX_TOOLWINDOW`, tracks window drag synchronously with zero lag, wakes sleeping Electron tray renderers automatically, prevents background prewarmed apps from popping over active tabs, and offers an auto-hide (`68px` mini rail) / pinnable (`214px`) sidebar.
 2. **Multi-Engine Dispatch, Web Quota Unlock & Lossless Media Workflow (`hub/` + `services/` + `templates/`)**
-   - **Command Room dispatch + bidirectional `cospan`/MCP setup**: Appoint your current Lead (Overseer) and `@mention`-dispatch from Hub to all 5 engines out of the box; paired with `cospan` and our local MCP bridges (`GemBridge`, `gemini-web-bridge`, `muse-quota-guard`, `mcp-stdio-proxy`, plus starter prompt/config templates in [`templates/`](./templates/)), agents across Antigravity, Codex, DSH, and Happy can cross-call each other in both directions (built-in Hub `/mcp` reverse endpoint planned for v0.2).
+   - **Live Visual Reverse MCP Hub (`v0.1.2`, `POST /mcp`) + Any-to-Any Bidirectional Dispatch**: Beyond clicking `@mention` inside the UI, Hub now exposes a standard **Streamable HTTP MCP endpoint at `http://127.0.0.1:47880/mcp`** (`office_list_rooms`, `office_create_room`, `office_dispatch`, `office_read_room`) plus a zero-dep CLI `scripts/office-dispatch.mjs` (plug-and-play config in [`templates/office-mcp-snippet.json`](./templates/office-mcp-snippet.json)). Whenever **any external lead agent (Antigravity, Codex, DSH, Claude Code, Happy)** opens a task room or dispatches a teammate, every prompt bubble, sender avatar, live mascot state, and reply streams straight into your desktop Command Room in real time!
    - **Unlock Web Quotas + Muse4AI Native Multi-Account Relay**: Turn your existing **Gemini Web** (chat + image) and **Meta Muse** (chat + image + video) web quotas into local MCP tools with zero extra API bills, leveraging **Muse4AI's built-in multi-account switching & proxy pool**.
    - **Mobile Remote Control via Happy App (Live in v0.1)**: No need to wait for the v1.0 PWA — with `cospan`, `GemBridge`, `gemini_web`, and `muse4ai` wired into Happy's `mcp.toml` (hot-editable in our Plugins Hub), you can pull out the **Happy mobile app (iOS / Android)** anywhere and remotely command all five engines on your home Windows PC.
    - **Lossless Local Media**: Generated high-res images from Gemini Web are saved losslessly to disk and shown inline in the Command Room lightbox, while Muse4AI natively saves high-res generated images and videos directly to your local workspace.
@@ -71,7 +79,7 @@ Running **Codex**, **Antigravity**, **DeepSeek Harness (DSH)**, **Gemini Web**, 
    - Enhanced Chrome extension (`v1.2.1`) supports both English & Chinese Send buttons, relays generated images to disk, and uses **Manifest V3 `chrome.alarms`** keepalive so the bridge stays connected even after hours idle.
    - Serial FIFO bridge (`127.0.0.1:8085/8086`) enforces concurrency 1, 5-second cooldown, and zero blind retries on HTTP 429.
 6. **One-Click All-Ready Startup, Reproducible Patches, Zero-Plaintext Proxy & Privacy Gate**
-   - `scripts/start-agenthub.ps1` launches Hub, Gemini Bridge, Muse Quota Guard, GemBridge, and `AgentHubShell.exe` (which then silently pre-warms installed `Happy` / `Muse4AI` / Gemini Chrome tabs; also triggerable anytime via the topbar **Launch All** button, alongside built-in sidebar **Health Check** and **Privacy Scan** modals).
+   - `scripts/start-agenthub.ps1` launches Hub, Gemini Bridge, Muse Quota Guard, GemBridge, and `AgentHubShell.exe` (immune to Clash/system `HTTP_PROXY` hijacking loopback services). Built-in **System Health** supports **One-Click Auto-Repair** and safe **GitHub Update Check & Fast-Forward Pull**, while the **Plugins Hub** checks upstream GitHub releases (`GemBridge`, `cospan`, `Muse4AI`, `Happy`, `gemini-browser-mcp`) and supports quick upgrades.
    - `patches/` provides a reproducible 2,386-entry Simplified Chinese patch for Muse4AI (with one-click re-apply & restore) plus a fuse-aware Happy DOM localization script that automatically detects Electron's `EnableEmbeddedAsarIntegrityValidation` fuse and safely skips signed official builds (while our Plugins Hub provides a full hot-edit panel for `happy.toml` / `mcp.toml`) — never redistributing upstream `app.asar` or `.exe` binaries.
    - `services/mcp-stdio-proxy/` injects secrets dynamically from environment/registry at runtime; `scripts/scan-privacy.ps1` blocks accidental pushes of personal paths, keys, JWTs, or backups.
 

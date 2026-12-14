@@ -232,6 +232,7 @@ export class PluginService {
     this.portCache = new Map();
     this.processCache = null;
     this.updateCache = { value: null, at: 0 };
+    this.upstreamCache = { value: null, at: 0 };
   }
 
   isGemBridgeInstalled() {
@@ -1417,6 +1418,189 @@ export class PluginService {
     };
   }
 
+  async detectLocalPluginVersions() {
+    const versions = {};
+    // 1. GemBridge CLI version
+    const gbCli = locateGemBridge();
+    if (gbCli.available) {
+      const res = await runFile(gbCli.command, ["--version"], {
+        timeoutMs: 6000,
+        shell: process.platform === "win32" && /\.(cmd|bat)$/i.test(gbCli.command),
+      });
+      const m = /(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?)/.exec(`${res.stdout || ""} ${res.stderr || ""}`);
+      if (m) versions.gembridge = m[1];
+    }
+    // 2. cospan version
+    const cospan = await this.getCospanStatus();
+    if (cospan?.version) {
+      const m = /(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.]+)?)/.exec(String(cospan.version));
+      versions.cospan = m ? m[1] : String(cospan.version);
+    }
+    // 3. Muse4AI version from app-* folder name
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    try {
+      const museRoot = path.join(localAppData, "Programs", "Muse4AI");
+      const appDirs = fs
+        .readdirSync(museRoot)
+        .filter((d) => /^app-\d/.test(d))
+        .sort()
+        .reverse();
+      if (appDirs[0]) versions.muse4ai = appDirs[0].replace(/^app-/, "");
+    } catch {
+      // ignore
+    }
+    // 4. Happy desktop version from package.json / app-* folder if present
+    try {
+      const happyRoot = path.join(localAppData, "Programs", "happy-desktop");
+      const pkg = readJsonFile(path.join(happyRoot, "resources", "app", "package.json"));
+      if (pkg?.version) versions["happy-desktop"] = pkg.version;
+    } catch {
+      // ignore
+    }
+    // 5. Gemini extension manifest version
+    const extManifest = readJsonFile(
+      path.join(this.extensionsRoot, "gemini-browser-mcp-enhanced", "manifest.json")
+    );
+    if (extManifest?.version) versions["gemini-extension"] = extManifest.version;
+    return versions;
+  }
+
+  async checkUpstreamPluginUpdates({ force = false } = {}) {
+    if (!force && this.upstreamCache.value && Date.now() - this.upstreamCache.at < 600_000) {
+      return this.upstreamCache.value;
+    }
+
+    const targets = [
+      { id: "gembridge", repo: "mingzi206-gh/GemBridge", canAutoUpgrade: true },
+      { id: "cospan", repo: "keli-wen/cospan", canAutoUpgrade: true },
+      { id: "muse4ai", repo: "andrew-babo/muse4ai", canAutoUpgrade: false },
+      { id: "happy-desktop", repo: "slopus/happy", canAutoUpgrade: false },
+      { id: "gemini-extension", repo: "Walkoud/gemini-browser-mcp", canAutoUpgrade: false },
+    ];
+
+    const localVersions = await this.detectLocalPluginVersions();
+    const normVer = (v) => String(v || "").trim().replace(/^v/i, "");
+    const compareSemver = (a, b) => {
+      const pa = normVer(a).split(/[-+]/)[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+      const pb = normVer(b).split(/[-+]/)[0].split(".").map((n) => Number.parseInt(n, 10) || 0);
+      for (let i = 0; i < 3; i++) {
+        if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+      }
+      return 0;
+    };
+
+    const fetchLatest = async ({ id, repo, canAutoUpgrade }) => {
+      const localVersion = localVersions[id] || null;
+      const fallbackUrl = `https://github.com/${repo}/releases`;
+      try {
+        const res = await probeHttpJson(
+          `https://api.github.com/repos/${repo}/releases/latest`,
+          7000,
+          { "User-Agent": "gods-workhorse-office/0.1.2" }
+        );
+        if (res.ok && res.data?.tag_name) {
+          const latestVersion = normVer(res.data.tag_name);
+          const hasUpdate = Boolean(localVersion && latestVersion && compareSemver(latestVersion, localVersion) > 0);
+          return [
+            id,
+            {
+              ok: true,
+              repo,
+              localVersion,
+              latestVersion,
+              hasUpdate,
+              releaseUrl: res.data.html_url || fallbackUrl,
+              publishedAt: res.data.published_at || null,
+              canAutoUpgrade,
+            },
+          ];
+        }
+        // Fallback: check tags if repo has no GitHub Releases
+        const tags = await probeHttpJson(
+          `https://api.github.com/repos/${repo}/tags?per_page=1`,
+          7000,
+          { "User-Agent": "gods-workhorse-office/0.1.2" }
+        );
+        if (tags.ok && Array.isArray(tags.data) && tags.data[0]?.name) {
+          const latestVersion = normVer(tags.data[0].name);
+          const hasUpdate = Boolean(localVersion && latestVersion && compareSemver(latestVersion, localVersion) > 0);
+          return [
+            id,
+            {
+              ok: true,
+              repo,
+              localVersion,
+              latestVersion,
+              hasUpdate,
+              releaseUrl: fallbackUrl,
+              publishedAt: null,
+              canAutoUpgrade,
+            },
+          ];
+        }
+        return [
+          id,
+          { ok: false, repo, localVersion, latestVersion: null, hasUpdate: false, releaseUrl: fallbackUrl, canAutoUpgrade },
+        ];
+      } catch {
+        return [
+          id,
+          { ok: false, repo, localVersion, latestVersion: null, hasUpdate: false, releaseUrl: fallbackUrl, canAutoUpgrade },
+        ];
+      }
+    };
+
+    const entries = await Promise.all(targets.map(fetchLatest));
+    const items = Object.fromEntries(entries);
+    const updatesCount = Object.values(items).filter((i) => i.hasUpdate).length;
+    const result = {
+      ok: true,
+      updatesCount,
+      items,
+      checkedAt: new Date().toISOString(),
+    };
+    this.upstreamCache = { value: result, at: Date.now() };
+    return result;
+  }
+
+  async upgradePlugin(id) {
+    if (id === "cospan") {
+      return this.install("cospan");
+    }
+    if (id === "gembridge") {
+      // Try uv tool upgrade gembridge first, then pip install -U gembridge
+      const uv = await runFile("uv", ["tool", "upgrade", "gembridge"], { timeoutMs: 120_000 });
+      if (uv.ok) {
+        this.upstreamCache = { value: null, at: 0 };
+        const restart = await this.startService("gembridge");
+        return {
+          ok: true,
+          output: `${uv.stdout || ""}${uv.stderr || ""}\n${restart.output || ""}`.trim(),
+          error: null,
+        };
+      }
+      const py = process.platform === "win32" ? "python.exe" : "python3";
+      const pip = await runFile(py, ["-m", "pip", "install", "--upgrade", "gembridge"], {
+        timeoutMs: 120_000,
+      });
+      this.upstreamCache = { value: null, at: 0 };
+      if (pip.ok) {
+        const restart = await this.startService("gembridge");
+        return {
+          ok: true,
+          output: `${pip.stdout || ""}${pip.stderr || ""}\n${restart.output || ""}`.trim(),
+          error: null,
+        };
+      }
+      return {
+        ok: false,
+        output: `${uv.stderr || ""}\n${pip.stderr || ""}`.trim(),
+        error: "自动升级 GemBridge 失败，请点击卡片「文档 ↗」前往 GitHub Release 手动升级。",
+      };
+    }
+    return { ok: false, output: "", error: "该插件请前往 GitHub Release 下载安装包升级" };
+  }
+
   async runAction(id, action) {
     const known = new Set([
       "gemini-web-bridge",
@@ -1463,6 +1647,8 @@ export class PluginService {
         return this.doctor(id);
       case "install":
         return this.install(id);
+      case "upgrade":
+        return this.upgradePlugin(id);
       case "apply-patch":
         return this.applyPatch(id, false);
       case "restore-patch":

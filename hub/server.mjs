@@ -646,12 +646,21 @@ async function executeEngineReply({ engine, prompt, room, pendingMessage, userMe
 
   finishEngine(engine, timer, outcome);
 
-  return roomStore.updateMessage(room.id, pendingMessage.id, {
+  const updated = roomStore.updateMessage(room.id, pendingMessage.id, {
     content: outcome.text,
     images: outcome.images || [],
     status: outcome.blocked ? "blocked" : outcome.isError ? "error" : "completed",
     completedAt: new Date().toISOString(),
   });
+  eventHub.broadcastEvent("room_message", {
+    type: "room_message",
+    op: "update",
+    roomId: room.id,
+    roomName: room.name,
+    message: updated,
+    timestamp: new Date().toISOString(),
+  });
+  return updated;
 }
 
 // ── Health ──────────────────────────────────────────────────────────────────
@@ -876,16 +885,38 @@ router.post("/api/rooms", async ({ req, res }) => {
     cwd: body.cwd,
     members: body.members,
   });
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "created",
+    room,
+    roomId: room.id,
+    source: typeof body.source === "string" ? body.source : "ui",
+    timestamp: new Date().toISOString(),
+  });
   sendJson(res, 201, room);
 });
 
 router.patch("/api/rooms/:id", async ({ req, res, params }) => {
   const body = await readJsonBody(req);
-  sendJson(res, 200, roomStore.update(params.id, body));
+  const room = roomStore.update(params.id, body);
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "updated",
+    room,
+    roomId: room.id,
+    timestamp: new Date().toISOString(),
+  });
+  sendJson(res, 200, room);
 });
 
 router.delete("/api/rooms/:id", async ({ res, params }) => {
   roomStore.remove(params.id);
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "removed",
+    roomId: params.id,
+    timestamp: new Date().toISOString(),
+  });
   sendJson(res, 200, { ok: true, id: params.id });
 });
 
@@ -893,15 +924,18 @@ router.get("/api/rooms/:id/messages", async ({ res, params }) => {
   sendJson(res, 200, roomStore.messages(params.id));
 });
 
-router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
-  const body = await readJsonBody(req);
-  const room = roomStore.require(params.id);
-  const content = cleanContent(body.content);
-
+async function dispatchRoomMessage({
+  room,
+  content: rawContent,
+  targetEngine = null,
+  replyToId: rawReplyToId = null,
+  sender = null,
+}) {
+  const content = cleanContent(rawContent);
   const mentions = parseMentions(content);
-  const requestedTarget = body.targetEngine ? normalizeEngine(body.targetEngine) : null;
-  if (body.targetEngine && !requestedTarget) {
-    throw new HttpError(400, `未知 targetEngine: ${String(body.targetEngine)}`);
+  const requestedTarget = targetEngine ? normalizeEngine(targetEngine) : null;
+  if (targetEngine && !requestedTarget) {
+    throw new HttpError(400, `未知 targetEngine: ${String(targetEngine)}`);
   }
 
   let targets;
@@ -920,23 +954,36 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
   }
 
   const replyToId =
-    typeof body.replyToId === "string" && body.replyToId.trim()
-      ? body.replyToId.trim()
-      : null;
+    typeof rawReplyToId === "string" && rawReplyToId.trim() ? rawReplyToId.trim() : null;
   let quotedMessage = null;
   if (replyToId) {
     quotedMessage = roomStore.findMessage(room.id, replyToId);
     if (!quotedMessage) throw new HttpError(400, "replyToId 对应的消息不存在");
   }
 
+  const normalizedSender =
+    typeof sender === "string" && sender.trim()
+      ? normalizeEngine(sender.trim()) || sender.trim().slice(0, 32)
+      : "user";
+
   const userMessage = roomStore.appendMessages(room.id, [
     {
       role: "user",
+      sender: normalizedSender,
       content,
       replyToId,
       status: "completed",
     },
   ])[0];
+
+  eventHub.broadcastEvent("room_message", {
+    type: "room_message",
+    op: "append",
+    roomId: room.id,
+    roomName: room.name,
+    message: userMessage,
+    timestamp: new Date().toISOString(),
+  });
 
   if (targets.length === 0) {
     const systemMessage = roomStore.appendMessages(room.id, [
@@ -948,17 +995,24 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
         status: "completed",
       },
     ])[0];
-    sendJson(res, 200, {
+    eventHub.broadcastEvent("room_message", {
+      type: "room_message",
+      op: "append",
+      roomId: room.id,
+      roomName: room.name,
+      message: systemMessage,
+      timestamp: new Date().toISOString(),
+    });
+    return {
       userMessage,
       replies: [systemMessage],
       hint: NO_MENTION_HINT,
-    });
-    return;
+    };
   }
 
   const prompt = buildTargetPrompt(content, quotedMessage);
-  const pendingMessages = targets.map((engine) =>
-    roomStore.appendMessages(room.id, [
+  const pendingMessages = targets.map((engine) => {
+    const pending = roomStore.appendMessages(room.id, [
       {
         role: "agent",
         engine,
@@ -966,8 +1020,17 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
         replyToId: userMessage.id,
         status: "pending",
       },
-    ])[0]
-  );
+    ])[0];
+    eventHub.broadcastEvent("room_message", {
+      type: "room_message",
+      op: "append",
+      roomId: room.id,
+      roomName: room.name,
+      message: pending,
+      timestamp: new Date().toISOString(),
+    });
+    return pending;
+  });
 
   const replies = await Promise.all(
     pendingMessages.map((pendingMessage, index) =>
@@ -981,7 +1044,251 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
     )
   );
 
-  sendJson(res, 200, { userMessage, replies });
+  return { userMessage, replies };
+}
+
+router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
+  const body = await readJsonBody(req);
+  const room = roomStore.require(params.id);
+  const result = await dispatchRoomMessage({
+    room,
+    content: body.content,
+    targetEngine: body.targetEngine || null,
+    replyToId: body.replyToId || null,
+    sender: body.sender || "user",
+  });
+  sendJson(res, 200, result);
+});
+
+// ── Reverse Hub MCP Endpoint (/mcp) for External Agents ─────────────────────
+// Allows Antigravity, Codex, DSH, Claude Code, Happy, or OpenClaw to route all
+// cross-agent dispatches visibly through the Command Room UI in real time.
+
+const HUB_MCP_TOOLS = [
+  {
+    name: "office_list_rooms",
+    description:
+      "List all rooms in God's Workhorse Office (AgentHub Mesh) Command Room so an agent can pick or inspect an active workspace room.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "office_create_room",
+    description:
+      "Create a new visible task room in the Command Room UI (immediately broadcast to the desktop window via SSE).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Room display name (e.g. 'v0.1.2 联调任务')" },
+        cwd: { type: "string", description: "Optional workspace directory path" },
+        members: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional engine IDs (defaults to all 5 engines)",
+        },
+      },
+      required: ["name"],
+    },
+  },
+  {
+    name: "office_dispatch",
+    description:
+      "Dispatch a strict @mention task visibly through the Command Room UI. Every prompt bubble, live mascot state, and agent reply streams to the desktop window in real time.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        content: {
+          type: "string",
+          description:
+            "Message containing @dsh/@大肥鱼, @codex, @agy/@反重力, @哈基米/@gemini, or @小缪/@muse",
+        },
+        from: {
+          type: "string",
+          description: "Sender identity shown in UI (e.g. 'agy', 'codex', 'dsh', 'claude', 'user')",
+        },
+        roomId: { type: "string", description: "Optional target room ID" },
+        roomName: {
+          type: "string",
+          description: "Optional target room name (defaults to the first room if omitted)",
+        },
+        createRoom: {
+          type: "boolean",
+          description: "If true and roomName does not exist, create a new visible task room automatically",
+        },
+        cwd: { type: "string", description: "Optional cwd when auto-creating a room" },
+        targetEngine: {
+          type: "string",
+          description: "Optional explicit engine ID if content does not contain @mention",
+        },
+      },
+      required: ["content"],
+    },
+  },
+  {
+    name: "office_read_room",
+    description: "Read recent messages from a Command Room by roomId or roomName.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        roomId: { type: "string" },
+        roomName: { type: "string" },
+        limit: { type: "number", description: "Max recent messages (default 20)" },
+      },
+    },
+  },
+];
+
+function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) {
+  if (roomId) return roomStore.require(roomId);
+  if (roomName) {
+    const existing = roomStore.findByName(roomName);
+    if (existing) return existing;
+    if (createRoom) {
+      const created = roomStore.create({ name: roomName, cwd });
+      eventHub.broadcastEvent("room_list", {
+        type: "room_list",
+        action: "created",
+        room: created,
+        roomId: created.id,
+        source: from || "mcp",
+        timestamp: new Date().toISOString(),
+      });
+      return roomStore.require(created.id);
+    }
+    throw new HttpError(404, `找不到房间: ${roomName}`);
+  }
+  const list = roomStore.list();
+  if (list.length > 0) return roomStore.require(list[0].id);
+  const created = roomStore.create({ name: "主调度室", cwd });
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "created",
+    room: created,
+    roomId: created.id,
+    source: from || "mcp",
+    timestamp: new Date().toISOString(),
+  });
+  return roomStore.require(created.id);
+}
+
+router.get("/mcp", async ({ res }) => {
+  sendJson(res, 200, {
+    name: "gods-workhorse-office-hub",
+    version: "0.1.2",
+    endpoint: `http://${HUB_HOST}:${HUB_PORT}/mcp`,
+    tools: HUB_MCP_TOOLS.map((t) => t.name),
+  });
+});
+
+router.post("/mcp", async ({ req, res }) => {
+  const rpc = await readJsonBody(req, 4 * 1024 * 1024);
+  const id = rpc?.id ?? null;
+  const method = rpc?.method || "";
+  const params = rpc?.params || {};
+
+  const replyOk = (result) =>
+    sendJson(res, 200, { jsonrpc: "2.0", id, result });
+  const replyErr = (code, message) =>
+    sendJson(res, 200, { jsonrpc: "2.0", id, error: { code, message } });
+
+  if (method === "initialize") {
+    replyOk({
+      protocolVersion: "2025-03-26",
+      capabilities: { tools: {} },
+      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.2" },
+    });
+    return;
+  }
+  if (method === "notifications/initialized") {
+    res.writeHead(202);
+    res.end();
+    return;
+  }
+  if (method === "ping") {
+    replyOk({});
+    return;
+  }
+  if (method === "tools/list") {
+    replyOk({ tools: HUB_MCP_TOOLS });
+    return;
+  }
+  if (method === "tools/call") {
+    const toolName = params?.name;
+    const args = params?.arguments || {};
+    try {
+      if (toolName === "office_list_rooms") {
+        const rooms = roomStore.list();
+        replyOk({ content: [{ type: "text", text: JSON.stringify(rooms, null, 2) }] });
+        return;
+      }
+      if (toolName === "office_create_room") {
+        const room = roomStore.create({
+          name: args.name,
+          cwd: args.cwd,
+          members: args.members,
+        });
+        eventHub.broadcastEvent("room_list", {
+          type: "room_list",
+          action: "created",
+          room,
+          roomId: room.id,
+          source: "mcp",
+          timestamp: new Date().toISOString(),
+        });
+        replyOk({ content: [{ type: "text", text: JSON.stringify(room, null, 2) }] });
+        return;
+      }
+      if (toolName === "office_read_room") {
+        const room = resolveRoomForMcp(args);
+        const limit = Math.max(1, Math.min(100, Number(args.limit) || 20));
+        const messages = roomStore.messages(room.id).slice(-limit);
+        replyOk({
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({ roomId: room.id, roomName: room.name, messages }, null, 2),
+            },
+          ],
+        });
+        return;
+      }
+      if (toolName === "office_dispatch") {
+        const room = resolveRoomForMcp(args);
+        const result = await dispatchRoomMessage({
+          room,
+          content: args.content,
+          targetEngine: args.targetEngine || null,
+          sender: args.from || "mcp",
+        });
+        const formatted = (result.replies || [])
+          .map((r) => `[${r.engine || r.role}] (${r.status})\n${r.content || ""}${r.images?.length ? `\nImages: ${r.images.join(", ")}` : ""}`)
+          .join("\n\n---\n\n");
+        replyOk({
+          content: [
+            {
+              type: "text",
+              text: formatted || JSON.stringify(result, null, 2),
+            },
+          ],
+          structuredContent: {
+            roomId: room.id,
+            roomName: room.name,
+            userMessageId: result.userMessage?.id,
+            replies: result.replies,
+          },
+        });
+        return;
+      }
+      replyErr(-32601, `Unknown MCP tool: ${String(toolName)}`);
+    } catch (err) {
+      replyOk({
+        isError: true,
+        content: [{ type: "text", text: err?.message || String(err) }],
+      });
+    }
+    return;
+  }
+
+  replyErr(-32601, `Method not found: ${String(method)}`);
 });
 
 router.get("/api/theme", async ({ res }) => {
@@ -1002,6 +1309,11 @@ router.post("/api/theme", async ({ req, res }) => {
 
 router.get("/api/plugins", async ({ res }) => {
   sendJson(res, 200, await pluginService.getCards());
+});
+
+router.get("/api/plugins/updates", async ({ res, url }) => {
+  const force = url.searchParams.get("force") === "1";
+  sendJson(res, 200, await pluginService.checkUpstreamPluginUpdates({ force }));
 });
 
 router.post("/api/plugins/:id/action", async ({ req, res, params }) => {
