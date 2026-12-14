@@ -1,0 +1,18 @@
+{
+  "name": "@agenthub-mesh/gemini-web-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Loopback WebSocket + MCP bridge between local agents and the Gemini Web Chrome extension.",
+  "type": "module",
+  "main": "bridge-daemon.mjs",
+  "license": "MIT",
+  "scripts": {
+    "start": "node bridge-daemon.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

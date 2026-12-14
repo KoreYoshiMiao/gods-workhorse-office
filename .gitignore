@@ -1,0 +1,50 @@
+# Dependencies & build caches
+node_modules/
+__pycache__/
+*.pyc
+shell-win/bin/
+shell-win/obj/
+shell-win/packages/
+shell-win/AgentHubShell.exe
+shell-win/*.dll
+shell-win/*.pdb
+
+# Logs, runtime data, and local backups
+*.log
+*.tmp
+*.lnk
+*.bak
+*.bak*
+*.orig
+*.sqlite*
+*.db
+*.vbs
+launch-silent.vbs
+HANDOFF_NEXT_SESSION.md
+**/rooms.json
+.data/
+hub/data/
+pictures/
+profiles/
+
+# Secrets & local env
+.env
+.env.*
+*.key
+*.pem
+*token*.txt
+*secret*
+
+# Third-party binaries / installers (never commit)
+*.exe
+*.dll
+*.msi
+*.zip
+*.asar
+*.asar.new
+*.nupkg
+
+# OS junk
+.DS_Store
+Thumbs.db
+desktop.ini

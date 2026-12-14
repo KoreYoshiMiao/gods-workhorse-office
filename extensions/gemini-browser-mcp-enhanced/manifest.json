@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "AgentHub Gemini Web Bridge (Enhanced)",
+  "version": "1.2.1",
+  "description": "Relay prompts from a local MCP bridge to Gemini Pro web and return responses including generated images. MIT derivative of Walkoud/gemini-browser-mcp with AgentHub Mesh v1.2.1 enhancements.",
+  "homepage_url": "https://github.com/Walkoud/gemini-browser-mcp",
+  "permissions": ["tabs", "scripting", "storage", "alarms"],
+  "host_permissions": [
+    "https://gemini.google.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.ggpht.com/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Gemini Bridge"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://gemini.google.com/*"],
+      "js": ["content.js"]
+    }
+  ]
+}

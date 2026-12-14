@@ -1,0 +1,26 @@
+{
+  "name": "agenthub-mesh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "God's Workhorse Office (上帝的牛马办公室 · AgentHub Mesh) — Single-window multi-engine command room, local bridges, 95% quota guard, and plugin hub.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KoreYoshiMiao/gods-workhorse-office.git"
+  },
+  "homepage": "https://github.com/KoreYoshiMiao/gods-workhorse-office#readme",
+  "bugs": {
+    "url": "https://github.com/KoreYoshiMiao/gods-workhorse-office/issues"
+  },
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node hub/server.mjs",
+    "start:hub": "node hub/server.mjs",
+    "start:gemini-bridge": "node services/gemini-web-bridge/bridge-daemon.mjs",
+    "start:muse-guard": "node services/muse-quota-guard/guard-proxy.mjs",
+    "check": "node --check hub/server.mjs && node --check hub/lib/events.mjs && node --check hub/lib/rooms.mjs && node --check hub/lib/router.mjs && node --check hub/lib/plugins.mjs && node --check hub/lib/happy-config.mjs && node --check services/gemini-web-bridge/bridge-daemon.mjs && node --check services/muse-quota-guard/guard-proxy.mjs && node --check services/mcp-stdio-proxy/proxy.mjs && node --check extensions/gemini-browser-mcp-enhanced/background.js && node --check extensions/gemini-browser-mcp-enhanced/content.js && node --check extensions/gemini-browser-mcp-enhanced/popup.js"
+  }
+}

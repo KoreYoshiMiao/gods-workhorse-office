@@ -1,0 +1,1071 @@
+/**
+ * Plugin & One-Click Deploy Hub.
+ *
+ * All actions are deliberately local and loopback-only. Nothing is published,
+ * uploaded, or committed by this module.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import net from "node:net";
+import { spawn, execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const COSPAN_CACHE_MS = 30_000;
+const PROBE_CACHE_MS = 2500;
+
+const WINDOWS_USER_PATH_RE = /[A-Za-z]:\\Users\\[^\\\s"']+/g;
+const LEGACY_PATH_RE = /D:\\AgentHub\b/gi;
+const SECRET_ASSIGN_RE =
+  /\b(api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password)\b\s*[:=]\s*["'][^"']{12,}["']/gi;
+const BEARER_RE = /Bearer\s+[A-Za-z0-9._~+/=-]{24,}/g;
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function readJsonFile(filePath) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function packageVersion(dir) {
+  return readJsonFile(path.join(dir, "package.json"))?.version ?? null;
+}
+
+function fileExists(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function firstExisting(candidates) {
+  for (const candidate of candidates) {
+    if (candidate && fileExists(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function locateCospan() {
+  const envBin = process.env.COSPAN_BIN;
+  if (envBin) {
+    return {
+      available: true,
+      kind: envBin.endsWith(".mjs") ? "node" : "bin",
+      command: envBin.endsWith(".mjs") ? process.execPath : envBin,
+      args: envBin.endsWith(".mjs") ? [envBin] : [],
+      display: envBin,
+    };
+  }
+
+  const names =
+    process.platform === "win32"
+      ? ["cospan.cmd", "cospan.exe", "cospan"]
+      : ["cospan"];
+  for (const rawDir of String(process.env.PATH || "").split(path.delimiter)) {
+    const dir = rawDir.replace(/^"|"$/g, "").trim();
+    if (!dir) continue;
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      if (fileExists(candidate)) {
+        return {
+          available: true,
+          kind: "bin",
+          command: candidate,
+          args: [],
+          display: candidate,
+        };
+      }
+    }
+  }
+
+  const homeEntry = path.join(os.homedir(), ".cospan", "repo", "bin", "cospan.mjs");
+  if (fileExists(homeEntry)) {
+    return {
+      available: true,
+      kind: "node",
+      command: process.execPath,
+      args: [homeEntry],
+      display: homeEntry,
+    };
+  }
+
+  return { available: false, kind: null, command: null, args: [], display: null };
+}
+
+export async function probePort(port, host = "127.0.0.1", timeoutMs = 400) {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.destroy();
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(false), timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+async function probeHttpJson(url, timeoutMs = 900, headers = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/json", ...headers },
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    const data = text.trim() ? JSON.parse(text) : null;
+    return { ok: response.ok, status: response.status, data };
+  } catch (err) {
+    return { ok: false, status: 0, data: null, error: err?.message || String(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function runFile(command, args, { cwd, timeoutMs = 20_000, env, shell = false } = {}) {
+  try {
+    const result = await execFileAsync(command, args, {
+      cwd,
+      timeout: timeoutMs,
+      windowsHide: true,
+      maxBuffer: 8 * 1024 * 1024,
+      env: env ? { ...process.env, ...env } : process.env,
+      shell,
+    });
+    return { ok: true, code: 0, stdout: result.stdout || "", stderr: result.stderr || "" };
+  } catch (err) {
+    return {
+      ok: false,
+      code: typeof err?.code === "number" ? err.code : 1,
+      stdout: err?.stdout || "",
+      stderr: err?.stderr || "",
+      error: err?.message || String(err),
+      timedOut: err?.killed === true,
+    };
+  }
+}
+
+function parseTasklist(stdout) {
+  const names = new Set();
+  for (const line of String(stdout || "").split(/\r?\n/)) {
+    const match = /^"([^"]+)"/.exec(line.trim());
+    if (match) names.add(match[1].toLowerCase());
+  }
+  return names;
+}
+
+function sanitizeMatch(kind, match) {
+  if (kind === "Windows user path") return "<redacted Windows user path>";
+  if (kind === "Legacy AgentHub path") return "D:\\AgentHub";
+  if (kind === "Bearer token") return "Bearer ***";
+  return match.replace(/["'][^"']*["']/g, '"***"');
+}
+
+export class PluginService {
+  constructor({ repoRoot, servicesRoot, extensionsRoot, hubPort }) {
+    this.repoRoot = repoRoot;
+    this.servicesRoot = servicesRoot;
+    this.extensionsRoot = extensionsRoot;
+    this.hubPort = hubPort;
+    this.cospanInfo = locateCospan();
+    this.cospanCache = null;
+    this.portCache = new Map();
+    this.processCache = null;
+  }
+
+  async cachedPort(port) {
+    const cached = this.portCache.get(port);
+    if (cached && Date.now() - cached.at < PROBE_CACHE_MS) return cached.value;
+    const value = await probePort(port);
+    this.portCache.set(port, { at: Date.now(), value });
+    return value;
+  }
+
+  async runCospan(args, { cwd = this.repoRoot, timeoutMs = 25_000 } = {}) {
+    if (!this.cospanInfo.available) {
+      return { ok: false, error: "cospan not found", stdout: "", stderr: "" };
+    }
+    const shell =
+      process.platform === "win32" && /\.(cmd|bat)$/i.test(this.cospanInfo.command);
+    return runFile(
+      this.cospanInfo.command,
+      [...this.cospanInfo.args, ...args],
+      { cwd, timeoutMs, shell }
+    );
+  }
+
+  async getCospanStatus({ force = false } = {}) {
+    if (!this.cospanInfo.available) {
+      return {
+        available: false,
+        engines: { codex: false, dsh: false, agy: false },
+        version: null,
+      };
+    }
+    if (!force && this.cospanCache && Date.now() - this.cospanCache.at < COSPAN_CACHE_MS) {
+      return this.cospanCache.value;
+    }
+    if (this.cospanPending) return this.cospanPending;
+
+    const task = (async () => {
+      const result = await this.runCospan(["doctor", "--json"], { timeoutMs: 20_000 });
+      let parsed = null;
+      if (result.ok) {
+        const text = String(result.stdout || "");
+        const start = text.indexOf("{");
+        const end = text.lastIndexOf("}");
+        if (start !== -1 && end > start) {
+          try {
+            parsed = JSON.parse(text.slice(start, end + 1));
+          } catch {
+            parsed = null;
+          }
+        }
+      }
+
+      const engines = { codex: false, dsh: false, agy: false };
+      let version = null;
+      if (parsed?.targets) {
+        for (const id of Object.keys(engines)) {
+          const target = parsed.targets[id];
+          engines[id] = Boolean(target?.installed && target?.driverReady !== false);
+        }
+        version = parsed.targets.codex?.version || parsed.targets.agy?.version || null;
+      }
+
+      const value = {
+        available: true,
+        engines,
+        version,
+        ...(result.ok ? {} : { error: result.error || result.stderr || "cospan doctor failed" }),
+      };
+
+      this.cospanCache = { at: Date.now(), value };
+      return value;
+    })();
+
+    this.cospanPending = task;
+    try {
+      return await task;
+    } finally {
+      if (this.cospanPending === task) this.cospanPending = null;
+    }
+  }
+
+  async getProcesses() {
+    if (this.processCache && Date.now() - this.processCache.at < 10_000) {
+      return this.processCache.value;
+    }
+
+    let names = new Set();
+    if (process.platform === "win32") {
+      const result = await runFile("tasklist.exe", ["/FO", "CSV", "/NH"], {
+        timeoutMs: 8000,
+      });
+      names = parseTasklist(result.stdout);
+    } else {
+      const result = await runFile("ps", ["-eo", "comm"], { timeoutMs: 5000 });
+      for (const line of String(result.stdout || "").split(/\r?\n/)) {
+        const name = line.trim().toLowerCase();
+        if (name) names.add(name);
+      }
+    }
+
+    const value = {
+      happy: [...names].some(
+        (name) => name === "happy.exe" || name.startsWith("happy ") || name === "happy"
+      ),
+      happyAgent: [...names].some(
+        (name) =>
+          name.includes("happy-agent") ||
+          name.includes("happy_agent") ||
+          name.includes("happy agent")
+      ),
+      muse4ai: [...names].some(
+        (name) => name === "muse4ai.exe" || name.includes("muse4ai") || name === "muse4ai"
+      ),
+      chrome: [...names].some((name) => name === "chrome.exe" || name === "chrome"),
+    };
+    this.processCache = { at: Date.now(), value };
+    return value;
+  }
+
+  installedAppPaths() {
+    const local = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    const programFiles = process.env.ProgramFiles || "C:\\Program Files";
+    return {
+      happy: firstExisting([
+        path.join(local, "Programs", "happy-desktop", "Happy.exe"),
+        path.join(local, "Programs", "Happy", "Happy.exe"),
+        path.join(local, "Happy", "Happy.exe"),
+        path.join(programFiles, "Happy", "Happy.exe"),
+      ]),
+      muse4ai: firstExisting([
+        path.join(local, "Programs", "Muse4AI", "Muse4AI.exe"),
+        path.join(local, "Muse4AI", "Muse4AI.exe"),
+        path.join(programFiles, "Muse4AI", "Muse4AI.exe"),
+      ]),
+    };
+  }
+
+  pathsFor(id) {
+    const service = (name) => path.join(this.servicesRoot, name);
+    const patch = (name) => path.join(this.repoRoot, "patches", name);
+    const apps = this.installedAppPaths();
+    switch (id) {
+      case "gemini-web-bridge":
+        return { dir: service("gemini-web-bridge"), daemon: "bridge-daemon.mjs", port: 8086 };
+      case "muse-quota-guard":
+        return { dir: service("muse-quota-guard"), daemon: "guard-proxy.mjs", port: 47822 };
+      case "mcp-stdio-proxy":
+        return { dir: service("mcp-stdio-proxy") };
+      case "gemini-extension":
+        return { dir: path.join(this.extensionsRoot, "gemini-browser-mcp-enhanced") };
+      case "cospan":
+        return { dir: path.join(os.homedir(), ".cospan") };
+      case "gembridge":
+        return { dir: path.join(os.homedir(), ".gembridge") };
+      case "happy-desktop":
+        return { dir: apps.happy ? path.dirname(apps.happy) : null };
+      case "muse4ai":
+        return { dir: apps.muse4ai ? path.dirname(apps.muse4ai) : null };
+      case "muse4ai-zh-cn":
+        return { dir: patch("muse4ai-zh-cn") };
+      case "happy-zh-cn":
+        return { dir: patch("happy-zh-cn") };
+      default:
+        return { dir: null };
+    }
+  }
+
+  async getCards() {
+    const [
+      bridgeUp,
+      guardUp,
+      gemBridgeUp,
+      museUp,
+      cospan,
+      processList,
+    ] = await Promise.all([
+      this.cachedPort(8086),
+      this.cachedPort(47822),
+      probeHttpJson("http://127.0.0.1:8787/health", 900).then((r) => Boolean(r?.ok)),
+      this.cachedPort(47821),
+      this.getCospanStatus(),
+      this.getProcesses(),
+    ]);
+
+    const bridgeHealth = bridgeUp
+      ? await probeHttpJson("http://127.0.0.1:8086/health", 900)
+      : null;
+    const guardHealth = guardUp
+      ? await probeHttpJson("http://127.0.0.1:47822/health", 1200)
+      : null;
+    const guardAccount =
+      (Array.isArray(guardHealth?.data?.accounts)
+        ? guardHealth.data.accounts.find((account) => account?.state === "ready") ||
+          guardHealth.data.accounts[0]
+        : null) || null;
+    const guardUsed = Number.isFinite(guardHealth?.data?.usedPercent)
+      ? guardHealth.data.usedPercent
+      : Number.isFinite(guardAccount?.usedPercent)
+        ? guardAccount.usedPercent
+        : null;
+
+    const bridgeDir = path.join(this.servicesRoot, "gemini-web-bridge");
+    const guardDir = path.join(this.servicesRoot, "muse-quota-guard");
+    const proxyDir = path.join(this.servicesRoot, "mcp-stdio-proxy");
+    const extDir = path.join(this.extensionsRoot, "gemini-browser-mcp-enhanced");
+    const apps = this.installedAppPaths();
+    const musePatchScript = path.join(
+      this.repoRoot,
+      "patches",
+      "muse4ai-zh-cn",
+      "patch-zh-cn.py"
+    );
+    const happyPatchScript = path.join(
+      this.repoRoot,
+      "patches",
+      "happy-zh-cn",
+      "patch-happy-zh-cn.py"
+    );
+    const extManifest = readJsonFile(path.join(extDir, "manifest.json"));
+
+    return [
+      {
+        id: "gemini-web-bridge",
+        name: "Gemini Web 桥",
+        category: "Core Bridge",
+        description:
+          "127.0.0.1:8085/8086 串行 FIFO 桥接 Gemini 网页端，5 秒冷却、零自动重试，并自动保存生成图片。",
+        installed: fileExists(path.join(bridgeDir, "bridge-daemon.mjs")),
+        running: Boolean(bridgeUp),
+        statusText: bridgeUp
+          ? bridgeHealth?.data?.extensionConnected
+            ? "运行中 · Chrome 扩展已连接"
+            : "运行中 · 等待 Chrome 扩展"
+          : "未运行",
+        version: packageVersion(bridgeDir),
+        actions: [
+          { id: "start", label: "启动" },
+          { id: "stop", label: "停止" },
+          { id: "restart", label: "重启" },
+          { id: "autostart", label: "开机自启" },
+          { id: "doctor", label: "体检" },
+          { id: "install", label: "安装依赖" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "/api/plugins",
+      },
+      {
+        id: "muse-quota-guard",
+        name: "Muse 95% 额度守卫",
+        category: "Safety Guard",
+        description:
+          "读取本地 muse.sqlite（只读），周额度达 95% 或 31B 永不过期额度被动用时立即硬熔断。",
+        installed: fileExists(path.join(guardDir, "guard-proxy.mjs")),
+        running: Boolean(guardUp),
+        statusText: guardUp
+          ? guardHealth?.data?.blocked
+            ? "运行中 · 已触发熔断"
+            : `运行中 · 周额度 ${guardUsed ?? "?"}%`
+          : "未运行",
+        version: packageVersion(guardDir) || "1.0.0",
+        actions: [
+          { id: "start", label: "启动" },
+          { id: "stop", label: "停止" },
+          { id: "restart", label: "重启" },
+          { id: "autostart", label: "开机自启" },
+          { id: "doctor", label: "体检" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "/api/plugins",
+      },
+      {
+        id: "mcp-stdio-proxy",
+        name: "MCP stdio 代理",
+        category: "Core Bridge",
+        description:
+          "零依赖 stdio ↔ Streamable HTTP MCP 代理，支持动态密钥与工具白名单。",
+        installed: fileExists(path.join(proxyDir, "proxy.mjs")),
+        running: false,
+        statusText: "按需启动 · 零外部依赖",
+        version: "1.0.0",
+        actions: [
+          { id: "doctor", label: "体检" },
+          { id: "privacy-scan", label: "隐私扫描" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "/api/plugins",
+      },
+      {
+        id: "gemini-extension",
+        name: "Gemini 增强扩展",
+        category: "Browser",
+        description:
+          "兼容中文「发送」与英文「Send / Send message」按钮，抓取回复与生成图片。",
+        installed: Boolean(extManifest),
+        running: Boolean(bridgeHealth?.data?.extensionConnected),
+        statusText: bridgeHealth?.data?.extensionConnected
+          ? "扩展已连接"
+          : "已安装 · 等待 Chrome 加载",
+        version: extManifest?.version ?? null,
+        actions: [
+          { id: "install", label: "安装说明" },
+          { id: "doctor", label: "体检" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "https://github.com/Walkoud/gemini-browser-mcp",
+      },
+      {
+        id: "cospan",
+        name: "cospan 跨引擎调度",
+        category: "Orchestration",
+        description:
+          "点对点调度 codex / dsh / agy，严格 @ 路由，不向无关引擎广播。",
+        installed: cospan.available,
+        running: cospan.available,
+        statusText: cospan.available
+          ? `就绪 · ${["agy", "codex", "dsh"].filter((id) => cospan.engines?.[id]).join(" / ") || "未检测到引擎"}`
+          : "未安装",
+        version: cospan.version,
+        actions: [
+          { id: "doctor", label: "体检" },
+          { id: "install", label: "安装/升级" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "https://github.com/keli-wen/cospan",
+      },
+      {
+        id: "gembridge",
+        name: "GemBridge",
+        category: "Cloud Bridge",
+        description: "云端 AI 网页客户端到本地工作区的 127.0.0.1:8787 MCP 网关。",
+        installed: Boolean(gemBridgeUp),
+        running: Boolean(gemBridgeUp),
+        statusText: gemBridgeUp ? "运行中 · 127.0.0.1:8787" : "未检测到运行实例",
+        version: null,
+        actions: [
+          { id: "doctor", label: "体检" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "https://github.com/mingzi206-gh/GemBridge",
+      },
+      {
+        id: "happy-desktop",
+        name: "Happy 桌面端",
+        category: "Desktop App",
+        description: "原版 Happy.exe，支持 happy.toml / mcp.toml 热配置与中文补丁。",
+        installed: Boolean(apps.happy || processList.happy),
+        running: Boolean(processList.happy || processList.happyAgent),
+        statusText: processList.happy || processList.happyAgent ? "运行中" : "未检测到运行实例",
+        version: null,
+        actions: [
+          { id: "doctor", label: "体检" },
+          ...(apps.happy ? [{ id: "start", label: "启动" }] : []),
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "https://github.com/slopus/happy",
+      },
+      {
+        id: "muse4ai",
+        name: "Muse4AI 桌面端",
+        category: "Desktop App",
+        description: "原版 Muse4AI.exe，经 47822 额度守卫访问 47821 上游 MCP。",
+        installed: Boolean(apps.muse4ai || processList.muse4ai),
+        running: Boolean(processList.muse4ai || museUp),
+        statusText: processList.muse4ai || museUp ? "运行中" : "未检测到运行实例",
+        version: null,
+        actions: [
+          { id: "doctor", label: "体检" },
+          ...(apps.muse4ai ? [{ id: "start", label: "启动" }] : []),
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "https://github.com/andrew-babo/muse4ai",
+      },
+      {
+        id: "muse4ai-zh-cn",
+        name: "Muse4AI 简体中文补丁",
+        category: "Localization",
+        description: "可复现的 2,386 条简体中文词典补丁，支持一键重打与还原。",
+        installed: fileExists(musePatchScript),
+        running: false,
+        statusText: fileExists(musePatchScript) ? "补丁可用" : "未找到补丁脚本",
+        version: "1.0.0",
+        actions: [
+          { id: "apply-patch", label: "应用补丁" },
+          { id: "restore-patch", label: "还原补丁" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "/api/plugins",
+      },
+      {
+        id: "happy-zh-cn",
+        name: "Happy 简体中文补丁",
+        category: "Localization",
+        description: "非侵入式 DOM 简体中文覆盖补丁，升级后仍可一键重打。",
+        installed: fileExists(happyPatchScript),
+        running: false,
+        statusText: fileExists(happyPatchScript) ? "补丁可用" : "未找到补丁脚本",
+        version: "1.0.0",
+        actions: [
+          { id: "apply-patch", label: "应用补丁" },
+          { id: "restore-patch", label: "还原补丁" },
+          { id: "open-folder", label: "打开目录" },
+        ],
+        docsUrl: "/api/plugins",
+      },
+      {
+        id: "desktop-pet-bridge",
+        name: "桌面宠物联动",
+        category: "v0.2 Extension",
+        description:
+          "预留扩展槽：订阅 GET /api/events，按 commander / activeAgents 自动切换桌面宠物状态。",
+        installed: false,
+        running: false,
+        statusText: "v0.2 预留 · SSE 已就绪",
+        version: "0.2.0-preview",
+        comingSoon: true,
+        actions: [],
+        docsUrl: "/api/events",
+      },
+      {
+        id: "agent-hud-slot",
+        name: "Agent HUD 嵌入式模块",
+        category: "v0.2 Extension",
+        description:
+          "预留扩展槽：消费 /api/health 与 /api/events，在顶栏或抽屉展示额度、会话与限流遥测。",
+        installed: false,
+        running: false,
+        statusText: "v0.2 预留 · 遥测接口已就绪",
+        version: "0.2.0-preview",
+        comingSoon: true,
+        actions: [],
+        docsUrl: "/api/events",
+      },
+    ];
+  }
+
+  async startService(id) {
+    const paths = this.pathsFor(id);
+    if (!paths.daemon || !paths.port) {
+      return { ok: false, output: "", error: "该插件不支持直接启动" };
+    }
+    if (await probePort(paths.port)) {
+      return { ok: true, output: `服务已在 127.0.0.1:${paths.port} 运行`, error: null };
+    }
+    const daemonPath = path.join(paths.dir, paths.daemon);
+    if (!fileExists(daemonPath)) {
+      return { ok: false, output: "", error: `找不到启动文件: ${daemonPath}` };
+    }
+    const child = spawn(process.execPath, [daemonPath], {
+      cwd: paths.dir,
+      detached: true,
+      windowsHide: true,
+      stdio: "ignore",
+    });
+    child.unref();
+    await sleep(1300);
+    const up = await probePort(paths.port);
+    return {
+      ok: up,
+      output: `已启动 PID ${child.pid}，端口 127.0.0.1:${paths.port}`,
+      error: up ? null : "进程已启动，但端口尚未就绪，请查看服务日志",
+    };
+  }
+
+  async stopByPort(port) {
+    if (process.platform !== "win32") {
+      return { ok: false, output: "", error: "自动停止目前仅支持 Windows" };
+    }
+    const netstat = await runFile("netstat.exe", ["-ano", "-p", "tcp"], {
+      timeoutMs: 10_000,
+    });
+    if (!netstat.ok) {
+      return { ok: false, output: "", error: netstat.error || "netstat 执行失败" };
+    }
+
+    const pids = new Set();
+    for (const line of String(netstat.stdout).split(/\r?\n/)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 5) continue;
+      if (parts[0].toUpperCase() !== "TCP") continue;
+      if (!parts[1].endsWith(`:${port}`)) continue;
+      if (parts[3].toUpperCase() !== "LISTENING") continue;
+      if (/^\d+$/.test(parts[4])) pids.add(parts[4]);
+    }
+
+    if (pids.size === 0) {
+      return { ok: true, output: `端口 ${port} 当前未监听`, error: null };
+    }
+
+    for (const pid of pids) {
+      const task = await runFile(
+        "tasklist.exe",
+        ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
+        { timeoutMs: 8000 }
+      );
+      const match = /^"([^"]+)"/.exec(String(task.stdout || "").trim());
+      const image = match?.[1]?.toLowerCase() || "";
+      if (!image.includes("node")) {
+        return {
+          ok: false,
+          output: "",
+          error: `端口 ${port} 由非 node 进程占用（${image || "unknown"}，PID ${pid}），已拒绝停止`,
+        };
+      }
+      const killed = await runFile("taskkill.exe", ["/PID", pid, "/T", "/F"], {
+        timeoutMs: 8000,
+      });
+      if (!killed.ok) {
+        return { ok: false, output: killed.stdout, error: killed.error || "taskkill 失败" };
+      }
+    }
+    await sleep(350);
+    return { ok: true, output: `已停止端口 ${port} 上的 node 进程`, error: null };
+  }
+
+  async autostart(id) {
+    const paths = this.pathsFor(id);
+    const taskName =
+      id === "gemini-web-bridge" ? "AgentHub-GeminiWeb-Bridge" : "AgentHub-Muse-Quota-Guard";
+    const script = path.join(paths.dir, "register-autostart.ps1");
+    if (!fileExists(script)) {
+      return { ok: false, output: "", error: "找不到 register-autostart.ps1" };
+    }
+    if (process.platform !== "win32") {
+      return { ok: false, output: "", error: "开机自启注册目前仅支持 Windows" };
+    }
+    const result = await runFile(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-TaskName", taskName],
+      { cwd: paths.dir, timeoutMs: 30_000 }
+    );
+    return {
+      ok: result.ok,
+      output: `${result.stdout || ""}${result.stderr || ""}`.trim(),
+      error: result.ok ? null : result.error || "注册计划任务失败",
+    };
+  }
+
+  async openFolder(id) {
+    const paths = this.pathsFor(id);
+    let target = paths.dir;
+    if (!target) {
+      if (id === "happy-desktop" || id === "muse4ai") target = os.homedir();
+      else return { ok: false, output: "", error: "未找到该插件的目录" };
+    }
+    if (!fs.existsSync(target)) {
+      return { ok: false, output: "", error: `目录不存在: ${target}` };
+    }
+    const command =
+      process.platform === "win32" ? "explorer.exe" : process.platform === "darwin" ? "open" : "xdg-open";
+    try {
+      const child = spawn(command, [target], {
+        detached: true,
+        windowsHide: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      return { ok: true, output: `已打开 ${target}`, error: null };
+    } catch (err) {
+      return { ok: false, output: "", error: err?.message || String(err) };
+    }
+  }
+
+  async install(id) {
+    if (id === "gemini-web-bridge") {
+      const dir = path.join(this.servicesRoot, "gemini-web-bridge");
+      const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+      const result = await runFile(npm, ["install", "--no-audit", "--no-fund"], {
+        cwd: dir,
+        timeoutMs: 180_000,
+        shell: process.platform === "win32",
+      });
+      return {
+        ok: result.ok,
+        output: `${result.stdout || ""}${result.stderr || ""}`.trim(),
+        error: result.ok ? null : result.error || "npm install 失败",
+      };
+    }
+    if (id === "muse-quota-guard" || id === "mcp-stdio-proxy") {
+      return {
+        ok: true,
+        output: "该服务零外部依赖，无需 npm install。",
+        error: null,
+      };
+    }
+    if (id === "gemini-extension") {
+      return {
+        ok: true,
+        output:
+          "打开 chrome://extensions → 开启开发者模式 → 加载已解压的扩展程序 → " +
+          path.join(this.extensionsRoot, "gemini-browser-mcp-enhanced"),
+        error: null,
+      };
+    }
+    if (id === "cospan") {
+      const result = await this.runCospan(["install", "--json"], { timeoutMs: 120_000 });
+      return {
+        ok: result.ok,
+        output: `${result.stdout || ""}${result.stderr || ""}`.trim(),
+        error: result.ok ? null : result.error || "cospan install 失败",
+      };
+    }
+    return {
+      ok: false,
+      output: "",
+      error: "该插件由上游发行版安装；请使用「打开目录」或查看文档链接",
+    };
+  }
+
+  async doctor(id) {
+    if (id === "gemini-web-bridge") {
+      const health = await probeHttpJson("http://127.0.0.1:8086/health", 1200);
+      return health.ok
+        ? { ok: true, output: JSON.stringify(health.data, null, 2), error: null }
+        : { ok: false, output: "", error: health.error || "Gemini 桥不可达" };
+    }
+    if (id === "muse-quota-guard") {
+      const health = await probeHttpJson("http://127.0.0.1:47822/health", 2000);
+      return health.ok
+        ? { ok: true, output: JSON.stringify(health.data, null, 2), error: null }
+        : { ok: false, output: "", error: health.error || "Muse 额度守卫不可达" };
+    }
+    if (id === "mcp-stdio-proxy") {
+      const entry = path.join(this.servicesRoot, "mcp-stdio-proxy", "proxy.mjs");
+      return fileExists(entry)
+        ? { ok: true, output: `stdio 代理就绪: ${entry}`, error: null }
+        : { ok: false, output: "", error: "proxy.mjs 不存在" };
+    }
+    if (id === "gemini-extension") {
+      const dir = path.join(this.extensionsRoot, "gemini-browser-mcp-enhanced");
+      const manifest = readJsonFile(path.join(dir, "manifest.json"));
+      const missing = ["manifest.json", "background.js", "content.js", "popup.html", "popup.js"]
+        .filter((name) => !fileExists(path.join(dir, name)));
+      if (!manifest) return { ok: false, output: "", error: "manifest.json 无效或缺失" };
+      return {
+        ok: missing.length === 0,
+        output: `扩展 v${manifest.version}；文件缺失: ${missing.join(", ") || "无"}`,
+        error: missing.length === 0 ? null : "扩展文件不完整",
+      };
+    }
+    if (id === "cospan") {
+      const status = await this.getCospanStatus({ force: true });
+      const result = await this.runCospan(["doctor"], { timeoutMs: 20_000 });
+      return {
+        ok: Boolean(status.available && result.ok),
+        output: `${result.stdout || ""}${result.stderr || ""}`.trim(),
+        error: result.ok ? null : result.error || "cospan doctor 失败",
+      };
+    }
+    if (id === "gembridge") {
+      const health = await probeHttpJson("http://127.0.0.1:8787/health", 1200);
+      return health.ok
+        ? { ok: true, output: "GemBridge 127.0.0.1:8787 在线", error: null }
+        : { ok: false, output: "", error: "GemBridge 127.0.0.1:8787 不可达" };
+    }
+    if (id === "happy-desktop") {
+      const processes = await this.getProcesses();
+      const app = this.installedAppPaths().happy;
+      return {
+        ok: Boolean(processes.happy || processes.happyAgent || app),
+        output: `进程: ${processes.happy ? "Happy" : "-"} / ${processes.happyAgent ? "Happy Agent" : "-"}\n应用: ${app || "未检测到"}`,
+        error: processes.happy || processes.happyAgent || app ? null : "未检测到 Happy",
+      };
+    }
+    if (id === "muse4ai") {
+      const processes = await this.getProcesses();
+      const app = this.installedAppPaths().muse4ai;
+      return {
+        ok: Boolean(processes.muse4ai || app),
+        output: `进程: ${processes.muse4ai ? "Muse4AI" : "-"}\n应用: ${app || "未检测到"}\n上游 47821: ${(await probePort(47821)) ? "在线" : "离线"}`,
+        error: processes.muse4ai || app ? null : "未检测到 Muse4AI",
+      };
+    }
+    if (id === "muse4ai-zh-cn") {
+      const script = path.join(this.repoRoot, "patches", "muse4ai-zh-cn", "patch-zh-cn.py");
+      return fileExists(script)
+        ? { ok: true, output: `补丁脚本就绪: ${script}`, error: null }
+        : { ok: false, output: "", error: "未找到 patch-zh-cn.py" };
+    }
+    if (id === "happy-zh-cn") {
+      const script = path.join(this.repoRoot, "patches", "happy-zh-cn", "patch-happy-zh-cn.py");
+      return fileExists(script)
+        ? { ok: true, output: `补丁脚本就绪: ${script}`, error: null }
+        : { ok: false, output: "", error: "未找到 patch-happy-zh-cn.py" };
+    }
+    return { ok: false, output: "", error: "该插件暂不支持体检" };
+  }
+
+  async applyPatch(id, restore = false) {
+    const mapping = {
+      "muse4ai-zh-cn": {
+        script: path.join(this.repoRoot, "patches", "muse4ai-zh-cn", "patch-zh-cn.py"),
+      },
+      "happy-zh-cn": {
+        script: path.join(this.repoRoot, "patches", "happy-zh-cn", "patch-happy-zh-cn.py"),
+      },
+    };
+    const entry = mapping[id];
+    if (!entry) return { ok: false, output: "", error: "该插件没有补丁脚本" };
+    if (!fileExists(entry.script)) {
+      return { ok: false, output: "", error: `补丁脚本不存在: ${entry.script}` };
+    }
+    const python = process.platform === "win32" ? "python.exe" : "python3";
+    const result = await runFile(
+      python,
+      [entry.script, ...(restore ? ["--restore"] : [])],
+      { cwd: this.repoRoot, timeoutMs: 120_000 }
+    );
+    return {
+      ok: result.ok,
+      output: `${result.stdout || ""}${result.stderr || ""}`.trim(),
+      error: result.ok ? null : result.error || "补丁执行失败",
+    };
+  }
+
+  async privacyScan() {
+    const skipDirs = new Set([
+      ".git",
+      "node_modules",
+      "pictures",
+      "profiles",
+      "bin",
+      "obj",
+      "packages",
+      "dist",
+      "coverage",
+      "data",
+    ]);
+    const skipExt = new Set([
+      ".png",
+      ".ico",
+      ".jpg",
+      ".jpeg",
+      ".webp",
+      ".gif",
+      ".exe",
+      ".dll",
+      ".zip",
+      ".msi",
+      ".asar",
+      ".sqlite",
+      ".woff",
+      ".woff2",
+      ".ttf",
+      ".otf",
+    ]);
+    const findings = [];
+    let scanned = 0;
+
+    const walk = (dir) => {
+      if (findings.length >= 100) return;
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const entry of entries) {
+        if (findings.length >= 100) return;
+        if (entry.name === ".git" || entry.name === "node_modules") continue;
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (skipDirs.has(entry.name)) continue;
+          walk(full);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        const ext = path.extname(entry.name).toLowerCase();
+        if (skipExt.has(ext)) continue;
+        if (/\.(bak|bak-.*|log|orig)$/i.test(entry.name)) {
+          findings.push({
+            file: path.relative(this.repoRoot, full),
+            line: 0,
+            kind: "Forbidden backup/log file",
+            sample: entry.name,
+          });
+          continue;
+        }
+        let stat;
+        try {
+          stat = fs.statSync(full);
+        } catch {
+          continue;
+        }
+        if (stat.size > 1024 * 1024) continue;
+        let text;
+        try {
+          text = fs.readFileSync(full, "utf8");
+        } catch {
+          continue;
+        }
+        scanned += 1;
+        const lines = text.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          for (const [kind, re] of [
+            ["Windows user path", WINDOWS_USER_PATH_RE],
+            ["Legacy AgentHub path", LEGACY_PATH_RE],
+            ["Secret-like assignment", SECRET_ASSIGN_RE],
+            ["Bearer token", BEARER_RE],
+          ]) {
+            re.lastIndex = 0;
+            const match = re.exec(line);
+            if (!match) continue;
+            findings.push({
+              file: path.relative(this.repoRoot, full),
+              line: i + 1,
+              kind,
+              sample: sanitizeMatch(kind, match[0]),
+            });
+            if (findings.length >= 100) break;
+          }
+          if (findings.length >= 100) break;
+        }
+      }
+    };
+
+    walk(this.repoRoot);
+    const output = findings.length
+      ? `扫描 ${scanned} 个文本文件，发现 ${findings.length} 处需复核：\n` +
+        findings
+          .map((f) => `${f.file}${f.line ? `:${f.line}` : ""} [${f.kind}] ${f.sample}`)
+          .join("\n")
+      : `扫描 ${scanned} 个文本文件，未发现个人路径、密钥或 .bak/.log 文件。`;
+    return { ok: findings.length === 0, output, error: null };
+  }
+
+  async runAction(id, action) {
+    const known = new Set([
+      "gemini-web-bridge",
+      "muse-quota-guard",
+      "mcp-stdio-proxy",
+      "gemini-extension",
+      "cospan",
+      "gembridge",
+      "happy-desktop",
+      "muse4ai",
+      "muse4ai-zh-cn",
+      "happy-zh-cn",
+      "desktop-pet-bridge",
+      "agent-hud-slot",
+    ]);
+    if (!known.has(id)) {
+      return { ok: false, output: "", error: `未知插件: ${id}` };
+    }
+
+    switch (action) {
+      case "start":
+        if (id === "happy-desktop" || id === "muse4ai") {
+          const app =
+            id === "happy-desktop"
+              ? this.installedAppPaths().happy
+              : this.installedAppPaths().muse4ai;
+          if (!app) return { ok: false, output: "", error: "未检测到应用安装路径" };
+          const child = spawn(app, [], { detached: true, windowsHide: false, stdio: "ignore" });
+          child.unref();
+          return { ok: true, output: `已启动 ${app}`, error: null };
+        }
+        return this.startService(id);
+      case "stop":
+        return this.stopByPort(this.pathsFor(id).port);
+      case "restart": {
+        const stop = await this.stopByPort(this.pathsFor(id).port);
+        if (!stop.ok) return stop;
+        await sleep(400);
+        return this.startService(id);
+      }
+      case "autostart":
+        return this.autostart(id);
+      case "doctor":
+        return this.doctor(id);
+      case "install":
+        return this.install(id);
+      case "apply-patch":
+        return this.applyPatch(id, false);
+      case "restore-patch":
+        return this.applyPatch(id, true);
+      case "open-folder":
+        return this.openFolder(id);
+      case "privacy-scan":
+        return this.privacyScan();
+      default:
+        return { ok: false, output: "", error: `不支持的操作: ${action}` };
+    }
+  }
+}

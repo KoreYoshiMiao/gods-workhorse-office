@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#F7F8FC" />
+  <title>上帝的牛马办公室 — AgentHub Mesh</title>
+  <link rel="icon" type="image/png" href="/assets/icon.png?v=4" />
+  <link rel="apple-touch-icon" href="/assets/icon.png?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
+</head>
+<body>
+  <div id="app" class="app">
+    <!-- 左侧主导航 -->
+    <aside class="rail" id="rail" aria-label="主导航">
+      <div class="rail-brand">
+        <img class="brand-logo" src="/assets/icon.png?v=4" alt="AgentHub Mesh" width="32" height="32" />
+        <div class="brand-copy">
+          <span class="brand-name" id="brand-name">上帝的牛马办公室</span>
+          <span class="brand-sub" id="brand-sub">AgentHub Mesh</span>
+        </div>
+        <span class="brand-mini" id="brand-mini">牛马办</span>
+      </div>
+
+      <nav class="rail-nav" id="rail-nav">
+        <button class="nav-tab is-active" data-tab="command" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/>
+          </svg>
+          <span class="nav-label">总指挥室</span>
+          <span class="nav-short">指挥</span>
+          <i class="nav-dot" data-dot="command" aria-hidden="true"></i>
+        </button>
+
+        <button class="nav-tab" data-tab="happy" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"/><path d="m8 10 3 2.5L8 15"/><path d="M13 15h4"/>
+          </svg>
+          <span class="nav-label">Happy</span>
+          <span class="nav-short">Happy</span>
+          <i class="nav-dot" data-dot="happy" aria-hidden="true"></i>
+        </button>
+
+        <button class="nav-tab" data-tab="muse4ai" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l1.9 4.9L19 9.8l-4.5 2.4L12.6 17l-1.9-4.8L6 9.8l4.5-1.9z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>
+          </svg>
+          <span class="nav-label">Muse4AI</span>
+          <span class="nav-short">Muse</span>
+          <i class="nav-dot" data-dot="muse4ai" aria-hidden="true"></i>
+        </button>
+
+        <button class="nav-tab" data-tab="gemini" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18z"/>
+          </svg>
+          <span class="nav-label">Gemini 网页端</span>
+          <span class="nav-short">Gemini</span>
+          <i class="nav-dot" data-dot="gemini" aria-hidden="true"></i>
+        </button>
+
+        <button class="nav-tab" data-tab="plugins" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M2 14h4M10 8h4M18 16h4"/>
+          </svg>
+          <span class="nav-label">插件与部署库</span>
+          <span class="nav-short">插件</span>
+          <i class="nav-dot" data-dot="plugins" aria-hidden="true"></i>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <button class="rail-action" id="btn-rail-pin" type="button" title="切换侧边栏常驻 / 自动隐藏">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/>
+          </svg>
+          <span class="rail-action-label">自动隐藏</span>
+          <span class="rail-action-short">自动</span>
+        </button>
+        <button class="rail-action" id="btn-health" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+          </svg>
+          <span class="rail-action-label">系统体检</span>
+          <span class="rail-action-short">体检</span>
+        </button>
+        <button class="rail-action" id="btn-privacy" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
+          </svg>
+          <span class="rail-action-label">隐私扫描</span>
+          <span class="rail-action-short">扫描</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- 右侧主舞台 -->
+    <main class="stage" id="stage">
+      <header class="topbar">
+        <div class="topbar-title">
+          <h1 id="view-title">总指挥室</h1>
+          <span class="topbar-sub" id="view-eyebrow">按 @ 精准路由 · 零广播消耗</span>
+        </div>
+        <div class="topbar-right">
+          <button class="launch-all-btn" id="btn-launch-all" type="button" title="静默启动并贴合 Happy / Muse4AI / Gemini，不弹多余任务栏窗口">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>一键全启动</span>
+          </button>
+          <button class="lang-btn" id="btn-lang" type="button" title="Switch Language / 切换语言">EN</button>
+          <div class="theme-switch" id="theme-switch" role="group" aria-label="主题模式">
+            <button class="theme-btn" type="button" data-theme-mode="light" title="浅色可爱风">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+              <span>浅色</span>
+            </button>
+            <button class="theme-btn" type="button" data-theme-mode="system" title="跟随系统主题">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+              <span>系统</span>
+            </button>
+            <button class="theme-btn" type="button" data-theme-mode="dark" title="星夜深色风">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+              <span>深色</span>
+            </button>
+          </div>
+          <span class="sse-pill" id="sse-indicator" data-state="connecting" title="实时状态事件流 /api/events">
+            <i class="sse-dot"></i><span id="sse-text">连接中</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- 视图 1：总指挥室 -->
+      <section class="view view-command is-active" data-view="command" aria-label="总指挥室">
+        <div class="command-grid">
+          <aside class="room-rail" aria-label="房间与成员">
+            <button class="btn btn-primary btn-block" id="btn-new-room" type="button">
+              <svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              新建房间
+            </button>
+
+            <div class="room-list-head">
+              <span>协作房间</span>
+              <span class="muted" id="room-count">0</span>
+            </div>
+            <ul class="room-list" id="room-list"></ul>
+
+            <div class="field">
+              <label for="room-cwd">工作区目录</label>
+              <input class="input" id="room-cwd" type="text" spellcheck="false" placeholder="例如 D:\projects\demo" autocomplete="off" />
+            </div>
+
+            <div class="member-block">
+              <div class="block-title"><span>房间引擎</span><span class="muted" id="member-count">0/5</span></div>
+              <div class="member-pills" id="member-pills"></div>
+            </div>
+          </aside>
+
+          <section class="chat-panel" aria-label="房间对话">
+            <header class="room-header">
+              <div class="room-headline">
+                <h2 id="room-name">主调度室</h2>
+              </div>
+              <div class="room-headline-right">
+                <button class="commander-badge" id="commander-badge" type="button" title="点击切换总指挥"></button>
+                <div class="member-strip" id="member-strip" aria-label="在场引擎"></div>
+              </div>
+            </header>
+
+            <div class="timeline" id="timeline" aria-live="polite"></div>
+
+            <div class="composer" id="composer">
+              <div class="quote-banner" id="quote-banner" hidden>
+                <span class="quote-mark">↩</span>
+                <div class="quote-body"><strong id="quote-author">引用</strong><span id="quote-text"></span></div>
+                <button class="icon-btn" id="quote-cancel" type="button" aria-label="取消引用">×</button>
+              </div>
+
+              <div class="quick-mentions" id="quick-mentions" aria-label="快速 @"></div>
+
+              <div class="composer-box">
+                <textarea id="composer-input" class="composer-input" rows="1" spellcheck="false"
+                  placeholder="输入指令，用 @ 精准唤醒指定引擎…" aria-label="消息输入框"></textarea>
+                <button class="btn btn-send" id="btn-send" type="button">
+                  <span id="btn-send-label">发送</span>
+                </button>
+              </div>
+
+              <div class="mention-popup" id="mention-popup" hidden role="listbox" aria-label="引擎补全"></div>
+
+              <div class="composer-meta">
+                <span class="composer-hint" id="composer-hint">Enter 发送 · Shift+Enter 换行 · @ 选择引擎</span>
+                <span class="composer-status" id="composer-status" hidden>
+                  <span class="status-avatar" id="composer-avatar"></span>
+                  <span id="composer-status-text">执行中…</span>
+                </span>
+              </div>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- 视图 2：Happy -->
+      <section class="view view-dock" data-view="happy" aria-label="Happy 贴合" hidden>
+        <div class="dock-stage">
+          <header class="dock-toolbar">
+            <div class="dock-app">
+              <span class="dock-avatar" data-dock-avatar="dsh"></span>
+              <div class="dock-app-copy">
+                <strong>Happy Desktop</strong>
+                <span class="muted">本机编码助手</span>
+              </div>
+              <span class="pill" id="dock-status-happy" data-tone="muted">待贴合</span>
+            </div>
+            <div class="dock-actions">
+              <button class="btn btn-ghost" type="button" data-dock-action="launch" data-dock="happy">启动 / 贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="reattach" data-dock="happy">重新贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="undock" data-dock="happy">独立窗口</button>
+              <button class="btn btn-patch" type="button" data-dock-action="patch" data-dock="happy" data-plugin="happy-zh-cn">重打汉化</button>
+            </div>
+          </header>
+          <div class="dock-viewport" id="dock-viewport-happy" data-dock="happy">
+            <div class="dock-placeholder">
+              <span class="dock-hero-avatar" data-dock-hero="dsh"></span>
+              <h3 id="dock-title-happy">Happy Desktop</h3>
+              <p class="dock-placeholder-shell" id="dock-desc-happy">正在检测本机 Happy 窗口；若尚未运行，点击下方按钮立即启动并嵌入此区域。</p>
+              <p class="dock-placeholder-browser">当前在浏览器中预览：原生窗口贴合需通过 <code>AgentHubShell.exe</code> 启动。</p>
+              <button class="btn btn-primary dock-cta" type="button" data-dock-action="launch" data-dock="happy">启动并贴合 Happy</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 3：Muse4AI -->
+      <section class="view view-dock" data-view="muse4ai" aria-label="Muse4AI 贴合" hidden>
+        <div class="dock-stage">
+          <header class="dock-toolbar">
+            <div class="dock-app">
+              <span class="dock-avatar" data-dock-avatar="muse-ops"></span>
+              <div class="dock-app-copy">
+                <strong>Muse4AI</strong>
+                <span class="muted">95% 额度守卫</span>
+              </div>
+              <span class="pill" id="dock-status-muse4ai" data-tone="muted">待贴合</span>
+            </div>
+            <div class="dock-actions">
+              <button class="btn btn-ghost" type="button" data-dock-action="launch" data-dock="muse4ai">启动 / 贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="reattach" data-dock="muse4ai">重新贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="undock" data-dock="muse4ai">独立窗口</button>
+              <button class="btn btn-patch" type="button" data-dock-action="patch" data-dock="muse4ai" data-plugin="muse4ai-zh-cn">重打汉化</button>
+            </div>
+          </header>
+          <div class="dock-viewport" id="dock-viewport-muse4ai" data-dock="muse4ai">
+            <div class="dock-placeholder">
+              <span class="dock-hero-avatar" data-dock-hero="muse-ops"></span>
+              <h3 id="dock-title-muse4ai">Muse4AI Desktop</h3>
+              <p class="dock-placeholder-shell" id="dock-desc-muse4ai">正在检测本机 Muse4AI 窗口；若在系统托盘或未启动，点击下方按钮立即唤起并贴合。</p>
+              <p class="dock-placeholder-browser">当前在浏览器中预览：原生窗口贴合需通过 <code>AgentHubShell.exe</code> 启动。</p>
+              <button class="btn btn-primary dock-cta" type="button" data-dock-action="launch" data-dock="muse4ai">启动并贴合 Muse4AI</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 4：Gemini 网页端 -->
+      <section class="view view-dock" data-view="gemini" aria-label="Gemini 网页端贴合" hidden>
+        <div class="dock-stage">
+          <header class="dock-toolbar">
+            <div class="dock-app">
+              <span class="dock-avatar" data-dock-avatar="gemini_web"></span>
+              <div class="dock-app-copy">
+                <strong>Gemini 网页端</strong>
+                <span class="muted">复用本机 Chrome 登录态与扩展</span>
+              </div>
+              <span class="pill" id="dock-status-gemini" data-tone="muted">待贴合</span>
+            </div>
+            <div class="dock-actions">
+              <button class="btn btn-ghost" type="button" data-dock-action="launch" data-dock="gemini">启动 / 贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="reattach" data-dock="gemini">重新贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="undock" data-dock="gemini">独立窗口</button>
+            </div>
+          </header>
+          <div class="dock-viewport" id="dock-viewport-gemini" data-dock="gemini">
+            <div class="dock-placeholder">
+              <span class="dock-hero-avatar" data-dock-hero="gemini_web"></span>
+              <h3 id="dock-title-gemini">Gemini 网页端</h3>
+              <p class="dock-placeholder-shell" id="dock-desc-gemini">直接调用本机已登录的 Chrome 打开独立 Gemini 应用窗口，免重登并共享已装扩展。</p>
+              <p class="dock-placeholder-browser">当前在浏览器中预览：原生窗口贴合需通过 <code>AgentHubShell.exe</code> 启动。</p>
+              <button class="btn btn-primary dock-cta" type="button" data-dock-action="launch" data-dock="gemini">打开并贴合 Gemini</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 5：插件与部署库 -->
+      <section class="view view-plugins" data-view="plugins" aria-label="插件与部署库" hidden>
+        <div class="plugins-scroll">
+          <header class="plugins-head">
+            <div>
+              <h2>插件与部署库</h2>
+              <p class="muted">管理本地桥接、额度守卫、中文补丁与 Happy 热配置。</p>
+            </div>
+            <div class="plugins-head-actions">
+              <button class="btn btn-ghost" id="btn-refresh-plugins" type="button">刷新状态</button>
+              <button class="btn btn-ghost" id="btn-toggle-console" type="button">命令输出</button>
+            </div>
+          </header>
+
+          <div class="plugin-grid" id="plugin-grid" aria-live="polite"></div>
+
+          <section class="panel happy-config" id="happy-config" aria-label="Happy 快捷配置">
+            <header class="panel-head">
+              <div>
+                <h3>Happy 快捷配置 <span class="pill pill-soft">热更新</span></h3>
+                <p class="muted">保存后直接写入本机 <code>happy.toml</code> / <code>mcp.toml</code>，并自动保留备份。</p>
+              </div>
+              <button class="btn btn-primary" id="btn-save-happy" type="button">保存并热更新</button>
+            </header>
+            <div class="happy-config-body" id="happy-config-body">
+              <p class="muted panel-loading">正在读取配置…</p>
+            </div>
+          </section>
+
+          <section class="console" id="console" aria-label="命令输出">
+            <header class="console-head" id="console-head">
+              <span class="console-title"><i class="console-dot"></i>命令输出</span>
+              <span class="muted" id="console-hint">等待操作</span>
+              <button class="icon-btn" id="btn-clear-console" type="button" aria-label="清空输出">×</button>
+            </header>
+            <pre class="console-body" id="console-output" tabindex="0"></pre>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部状态栏 -->
+    <footer class="statusbar" aria-label="系统状态">
+      <div class="status-mascots" id="status-mascots" aria-label="五引擎快捷入口"></div>
+      <div class="status-sep" aria-hidden="true"></div>
+      <div class="status-services">
+        <span class="svc" id="svc-gemini" data-tone="muted"><i></i>Gemini 桥</span>
+        <span class="svc" id="svc-muse" data-tone="muted"><i></i>Muse 守卫</span>
+        <span class="svc" id="svc-cospan" data-tone="muted"><i></i>cospan</span>
+        <span class="svc" id="svc-happy" data-tone="muted"><i></i>Happy</span>
+        <span class="svc" id="svc-gembridge" data-tone="muted"><i></i>GemBridge</span>
+      </div>
+      <div class="status-right">
+        <span class="status-clock" id="status-clock">--:--</span>
+      </div>
+    </footer>
+  </div>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-backdrop" data-modal-close></div>
+    <div class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title">对话框</h2>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-actions" id="modal-actions"></div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript>
+    <div class="noscript">AgentHub Mesh 需要启用 JavaScript 才能运行。</div>
+  </noscript>
+
+  <script type="module" src="./app.js?v=7"></script>
+</body>
+</html>
