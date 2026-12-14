@@ -151,6 +151,8 @@ const state = {
     timestamp: new Date().toISOString()
   },
   healthSnapshot: null,
+  updateInfo: null,
+  updateToastShown: false,
   plugins: [],
   happyConfig: null,
   mentionMenu: {
@@ -1462,6 +1464,74 @@ async function pollHealth() {
   }
 }
 
+async function checkRepoUpdate(force = false) {
+  try {
+    const info = await api(force ? "/api/update/check?force=1" : "/api/update/check");
+    state.updateInfo = info;
+    const dot = document.getElementById("health-update-dot");
+    if (dot) dot.hidden = !info?.hasUpdate;
+    if (!force && info?.hasUpdate && !state.updateToastShown) {
+      state.updateToastShown = true;
+      showToast(
+        currentLang === "en"
+          ? `New GitHub update available (+${info.behindCount} commits) — open Health Check to pull`
+          : `发现 GitHub 新版本（领先 ${info.behindCount} 个提交），点击左下角「系统体检」可一键更新`,
+        "ok",
+        5000
+      );
+    }
+    return info;
+  } catch {
+    return null;
+  }
+}
+
+async function openHealthCheckModal() {
+  const h = await pollHealth();
+  if (!h) {
+    showToast(currentLang === "en" ? "Cannot connect to Hub /api/health" : "无法连接 Hub /api/health", "error");
+    return;
+  }
+  showHealthModal(h, {
+    lang: currentLang,
+    updateInfo: state.updateInfo,
+    onRepair: async () => {
+      const res = await api("/api/health/repair", { method: "POST" });
+      if (res?.health) {
+        state.healthSnapshot = res.health;
+        applyHealthUi(res.health, state.agentSnapshot, currentLang);
+      }
+      void refreshPlugins();
+      showToast(res?.summary || (currentLang === "en" ? "Auto-repair finished" : "一键自动修复完成"), res?.ok ? "ok" : "warn", 3200);
+      return res;
+    },
+    onCheckUpdate: async () => {
+      const info = await checkRepoUpdate(true);
+      if (info?.ok) {
+        showToast(
+          info.hasUpdate
+            ? (currentLang === "en" ? `Found ${info.behindCount} new commit(s)` : `发现 ${info.behindCount} 个 GitHub 新提交`)
+            : (currentLang === "en" ? "Already up to date" : "当前已是 GitHub 最新版本"),
+          "ok",
+          2600
+        );
+      }
+      return info;
+    },
+    onApplyUpdate: async () => {
+      const res = await api("/api/update/apply", { method: "POST" });
+      showToast(
+        res?.ok
+          ? (res.updated ? (currentLang === "en" ? `Updated ${res.fromHash} -> ${res.toHash}` : `已更新 ${res.fromHash} → ${res.toHash}`) : (currentLang === "en" ? "Already up to date" : "已是最新版本"))
+          : (res?.error || (currentLang === "en" ? "Update failed" : "更新失败")),
+        res?.ok ? "ok" : "warn",
+        4200
+      );
+      return res;
+    },
+  });
+}
+
 function updateClock() {
   const el = document.getElementById("status-clock");
   if (!el) return;
@@ -1555,11 +1625,7 @@ function bindEvents() {
     });
   });
 
-  document.getElementById("btn-health")?.addEventListener("click", async () => {
-    const h = await pollHealth();
-    if (h) showHealthModal(h);
-    else showToast("无法连接 Hub /api/health", "error");
-  });
+  document.getElementById("btn-health")?.addEventListener("click", () => void openHealthCheckModal());
 
   document.getElementById("btn-privacy")?.addEventListener("click", async () => {
     try {
@@ -1753,6 +1819,7 @@ async function init() {
 
   await Promise.all([pollHealth(), refreshPlugins(), refreshHappyConfig()]);
   setInterval(() => void pollHealth(), 5000);
+  setTimeout(() => void checkRepoUpdate(false), 3500);
 }
 
 void init();

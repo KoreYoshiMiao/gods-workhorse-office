@@ -13,6 +13,19 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 
+// Loopback-only proxy: never let Clash/system HTTP_PROXY hijack 127.0.0.1 upstream fetch calls.
+for (const key of [
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "ALL_PROXY",
+  "all_proxy",
+]) {
+  delete process.env[key];
+}
+process.env.NODE_USE_ENV_PROXY = "0";
+
 // ── Configuration ────────────────────────────────────────────────────────────
 
 const LOOPBACK_HOST = "127.0.0.1";

@@ -31,6 +31,19 @@ import {
 import { PluginService } from "./lib/plugins.mjs";
 import { readHappyConfig, updateHappyConfig } from "./lib/happy-config.mjs";
 
+// Ensure Node fetch to 127.0.0.1 services is never hijacked by Clash/system HTTP_PROXY,
+// while preserving proxy variables for child git/cospan processes that access the internet.
+for (const key of ["NO_PROXY", "no_proxy"]) {
+  const entries = String(process.env[key] || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  for (const host of ["127.0.0.1", "localhost", "::1"]) {
+    if (!entries.includes(host)) entries.push(host);
+  }
+  process.env[key] = entries.join(",");
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..");
 const HUB_HOST = "127.0.0.1";
@@ -728,7 +741,11 @@ async function buildHealthUncached() {
       blockReason: guard.blockReason ?? null,
       ...(guardOnline ? {} : { error: "Muse 额度守卫未运行" }),
     },
-    gemBridge: { online: Boolean(gemBridgeOnline), port: 8787 },
+    gemBridge: {
+      online: Boolean(gemBridgeOnline),
+      installed: pluginService.isGemBridgeInstalled(),
+      port: 8787,
+    },
     cospan: {
       available: Boolean(cospan.available),
       engines: {
@@ -831,6 +848,21 @@ router.post("/api/state/commander", async ({ req, res }) => {
 
 router.get("/api/health", async ({ res }) => {
   sendJson(res, 200, await buildHealth());
+});
+
+router.post("/api/health/repair", async ({ res }) => {
+  const repair = await pluginService.repairAll();
+  const health = await buildHealth({ force: true });
+  sendJson(res, 200, { ...repair, health });
+});
+
+router.get("/api/update/check", async ({ res, url }) => {
+  const force = url.searchParams.get("force") === "1";
+  sendJson(res, 200, await pluginService.checkUpdate({ force }));
+});
+
+router.post("/api/update/apply", async ({ res }) => {
+  sendJson(res, 200, await pluginService.applyUpdate());
 });
 
 router.get("/api/rooms", async ({ res }) => {

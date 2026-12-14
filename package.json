@@ -1,6 +1,6 @@
 {
   "name": "agenthub-mesh",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "God's Workhorse Office (上帝的牛马办公室 · AgentHub Mesh) — Single-window multi-engine command room, local bridges, 95% quota guard, and plugin hub.",
   "repository": {

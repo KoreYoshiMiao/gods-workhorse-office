@@ -100,6 +100,53 @@ export function locateCospan() {
   return { available: false, kind: null, command: null, args: [], display: null };
 }
 
+export function locateGemBridge() {
+  const names =
+    process.platform === "win32"
+      ? ["gembridge.cmd", "gembridge.exe", "gembridge"]
+      : ["gembridge"];
+  for (const rawDir of String(process.env.PATH || "").split(path.delimiter)) {
+    const dir = rawDir.replace(/^"|"$/g, "").trim();
+    if (!dir) continue;
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      if (fileExists(candidate)) {
+        return { available: true, command: candidate };
+      }
+    }
+  }
+  if (process.platform === "win32") {
+    const extra = [
+      path.join(os.homedir(), ".local", "bin", "gembridge.exe"),
+      process.env.APPDATA ? path.join(process.env.APPDATA, "npm", "gembridge.cmd") : null,
+    ];
+    for (const candidate of extra) {
+      if (candidate && fileExists(candidate)) {
+        return { available: true, command: candidate };
+      }
+    }
+  }
+  return { available: false, command: null };
+}
+
+function loopbackSafeEnv() {
+  const env = { ...process.env };
+  for (const key of [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+  ]) {
+    delete env[key];
+  }
+  env.NODE_USE_ENV_PROXY = "0";
+  env.NO_PROXY = "127.0.0.1,localhost,::1";
+  env.no_proxy = "127.0.0.1,localhost,::1";
+  return env;
+}
+
 export async function probePort(port, host = "127.0.0.1", timeoutMs = 400) {
   return new Promise((resolve) => {
     const socket = net.connect({ host, port });
@@ -184,6 +231,11 @@ export class PluginService {
     this.cospanCache = null;
     this.portCache = new Map();
     this.processCache = null;
+    this.updateCache = { value: null, at: 0 };
+  }
+
+  isGemBridgeInstalled() {
+    return Boolean(locateGemBridge().available);
   }
 
   async cachedPort(port) {
@@ -513,13 +565,18 @@ export class PluginService {
         id: "gembridge",
         name: "GemBridge",
         category: "Cloud Bridge",
-        description: "云端 AI 网页客户端到本地工作区的 127.0.0.1:8787 MCP 网关。",
-        installed: Boolean(gemBridgeUp),
+        description: "云端 AI 网页客户端到本地工作区的 127.0.0.1:8787 MCP 网关（可选组件）。",
+        installed: Boolean(gemBridgeUp || locateGemBridge().available),
         running: Boolean(gemBridgeUp),
-        statusText: gemBridgeUp ? "运行中 · 127.0.0.1:8787" : "未检测到运行实例",
+        statusText: gemBridgeUp
+          ? "运行中 · 127.0.0.1:8787"
+          : locateGemBridge().available
+            ? "已安装 · 离线（可点启动）"
+            : "未安装（可选组件）",
         version: null,
         actions: [
           { id: "doctor", label: "体检" },
+          ...(locateGemBridge().available ? [{ id: "start", label: "启动" }] : []),
           { id: "open-folder", label: "打开目录" },
         ],
         docsUrl: "https://github.com/mingzi206-gh/GemBridge",
@@ -620,6 +677,48 @@ export class PluginService {
   }
 
   async startService(id) {
+    if (id === "gembridge") {
+      const existing = await probeHttpJson("http://127.0.0.1:8787/health", 900);
+      if (existing.ok) {
+        return { ok: true, output: "GemBridge 已在 127.0.0.1:8787 运行", error: null };
+      }
+      const cli = locateGemBridge();
+      if (!cli.available) {
+        return { ok: false, output: "", error: "未检测到 gembridge 命令（可选组件）" };
+      }
+      try {
+        const isWinCmd = process.platform === "win32" && /\.(cmd|bat)$/i.test(cli.command);
+        const child = isWinCmd
+          ? spawn(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${cli.command}" restart`], {
+              detached: true,
+              windowsHide: true,
+              stdio: "ignore",
+              env: loopbackSafeEnv(),
+            })
+          : spawn(cli.command, ["restart"], {
+              detached: true,
+              windowsHide: true,
+              stdio: "ignore",
+              env: loopbackSafeEnv(),
+            });
+        child.unref();
+      } catch (err) {
+        return { ok: false, output: "", error: `无法启动 GemBridge: ${err?.message || err}` };
+      }
+      for (let i = 0; i < 24; i++) {
+        await sleep(500);
+        const probe = await probeHttpJson("http://127.0.0.1:8787/health", 900);
+        if (probe.ok) {
+          return { ok: true, output: "GemBridge 已启动并就绪（127.0.0.1:8787）", error: null };
+        }
+      }
+      return {
+        ok: false,
+        output: "",
+        error: "已触发 gembridge restart，但 127.0.0.1:8787 尚未就绪，请稍候重试",
+      };
+    }
+
     const paths = this.pathsFor(id);
     if (!paths.daemon || !paths.port) {
       return { ok: false, output: "", error: "该插件不支持直接启动" };
@@ -636,10 +735,12 @@ export class PluginService {
       detached: true,
       windowsHide: true,
       stdio: "ignore",
+      env: loopbackSafeEnv(),
     });
     child.unref();
     await sleep(1300);
     const up = await probePort(paths.port);
+    this.portCache.delete(paths.port);
     return {
       ok: up,
       output: `已启动 PID ${child.pid}，端口 127.0.0.1:${paths.port}`,
@@ -1008,6 +1109,312 @@ export class PluginService {
           .join("\n")
       : `扫描 ${scanned} 个文本文件，未发现个人路径、密钥或 .bak/.log 文件。`;
     return { ok: findings.length === 0, output, error: null };
+  }
+
+  async repairAll() {
+    const actions = [];
+    let repairedCount = 0;
+
+    // 1. Gemini Web Bridge (8085/8086)
+    let bridgeOnline = await probePort(8086);
+    if (!bridgeOnline) {
+      const started = await this.startService("gemini-web-bridge");
+      bridgeOnline = started.ok;
+      if (started.ok) repairedCount += 1;
+      actions.push({
+        id: "gemini-web-bridge",
+        name: "Gemini Web 桥",
+        status: started.ok ? "repaired" : "error",
+        detail: started.ok ? started.output : started.error || "启动失败",
+      });
+    }
+    if (bridgeOnline) {
+      const probe = await probeHttpJson("http://127.0.0.1:8086/health", 1200);
+      if (probe.ok && probe.data?.extensionConnected) {
+        actions.push({
+          id: "gemini-extension",
+          name: "Gemini 浏览器扩展",
+          status: "ok",
+          detail: "Chrome 扩展已正常握手在线",
+        });
+      } else {
+        actions.push({
+          id: "gemini-extension",
+          name: "Gemini 浏览器扩展",
+          status: "warn",
+          detail:
+            "本地桥已在线，等待 Chrome 扩展连接：请在 Chrome 打开 chrome://extensions 点击「重新加载」刷新 Gemini 增强扩展，并保持 gemini.google.com 打开",
+        });
+      }
+    }
+
+    // 2. Muse 95% Quota Guard (47822)
+    let guardOnline = await probePort(47822);
+    if (!guardOnline) {
+      const started = await this.startService("muse-quota-guard");
+      guardOnline = started.ok;
+      if (started.ok) repairedCount += 1;
+      actions.push({
+        id: "muse-quota-guard",
+        name: "Muse 95% 额度守卫",
+        status: started.ok ? "repaired" : "error",
+        detail: started.ok ? started.output : started.error || "启动失败",
+      });
+    } else {
+      const probe = await probeHttpJson("http://127.0.0.1:47822/health", 1500);
+      const acct = Array.isArray(probe.data?.accounts)
+        ? probe.data.accounts.find((a) => a?.state === "ready") || probe.data.accounts[0]
+        : null;
+      const rem = probe.data?.remainingPercent ?? acct?.remainingPercent;
+      actions.push({
+        id: "muse-quota-guard",
+        name: "Muse 95% 额度守卫",
+        status: probe.data?.blocked ? "warn" : "ok",
+        detail: probe.data?.blocked
+          ? "已触发 95% 安全熔断，自动保护永不过期付费额度"
+          : `运行正常（本周剩余免费额度 ${rem ?? "?"}%）`,
+      });
+    }
+
+    // 3. GemBridge (8787, optional)
+    const gbProbe = await probeHttpJson("http://127.0.0.1:8787/health", 900);
+    if (gbProbe.ok) {
+      actions.push({
+        id: "gembridge",
+        name: "GemBridge 网关",
+        status: "ok",
+        detail: "127.0.0.1:8787 已在线",
+      });
+    } else if (locateGemBridge().available) {
+      const started = await this.startService("gembridge");
+      if (started.ok) repairedCount += 1;
+      actions.push({
+        id: "gembridge",
+        name: "GemBridge 网关",
+        status: started.ok ? "repaired" : "warn",
+        detail: started.ok ? started.output : started.error || "自动重启超时",
+      });
+    } else {
+      actions.push({
+        id: "gembridge",
+        name: "GemBridge 网关",
+        status: "info",
+        detail: "未安装（可选组件，不影响总指挥室日常使用）",
+      });
+    }
+
+    // 4. Refresh cospan status
+    const cospan = await this.getCospanStatus({ force: true });
+    const readyEngines = ["agy", "codex", "dsh"].filter((k) => cospan.engines?.[k]);
+    actions.push({
+      id: "cospan",
+      name: "cospan 跨引擎调度",
+      status: cospan.available && readyEngines.length > 0 ? "ok" : "warn",
+      detail: cospan.available
+        ? `可用引擎：${readyEngines.join(" / ") || "暂未检测到"}`
+        : "未检测到 cospan，可在「插件与部署库」查看安装指引",
+    });
+
+    this.portCache.clear();
+    const hasError = actions.some((a) => a.status === "error");
+    const warningsCount = actions.filter((a) => a.status === "warn").length;
+    const summary =
+      repairedCount > 0
+        ? `已自动修复 ${repairedCount} 项离线服务${warningsCount > 0 ? `，另有 ${warningsCount} 项需手动确认` : "，核心服务全部就绪"}`
+        : warningsCount > 0
+          ? `后台服务均已运行，有 ${warningsCount} 项需按提示操作`
+          : "全部核心后台服务均健康在线";
+
+    return { ok: !hasError, repairedCount, warningsCount, actions, summary };
+  }
+
+  async checkUpdate({ force = false } = {}) {
+    if (!force && this.updateCache.value && Date.now() - this.updateCache.at < 300_000) {
+      return this.updateCache.value;
+    }
+
+    const version = packageVersion(this.repoRoot) || "0.1.0";
+    const repoUrl = "https://github.com/KoreYoshiMiao/gods-workhorse-office";
+    const checkedAt = new Date().toISOString();
+
+    if (!fs.existsSync(path.join(this.repoRoot, ".git"))) {
+      const result = {
+        ok: true,
+        supported: false,
+        version,
+        hasUpdate: false,
+        behindCount: 0,
+        repoUrl,
+        checkedAt,
+        reason: "当前目录不是 Git 克隆仓库，无法自动拉取更新；请前往 GitHub 下载最新版。",
+      };
+      this.updateCache = { value: result, at: Date.now() };
+      return result;
+    }
+
+    const [branchRes, localHashRes, statusRes] = await Promise.all([
+      runFile("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: this.repoRoot, timeoutMs: 8000 }),
+      runFile("git", ["rev-parse", "--short", "HEAD"], { cwd: this.repoRoot, timeoutMs: 8000 }),
+      runFile("git", ["status", "--porcelain"], { cwd: this.repoRoot, timeoutMs: 8000 }),
+    ]);
+    const branch = branchRes.ok ? branchRes.stdout.trim() : "main";
+    const localHash = localHashRes.ok ? localHashRes.stdout.trim() : "";
+    const dirty = statusRes.ok ? statusRes.stdout.trim().length > 0 : false;
+
+    const fetchRes = await runFile("git", ["fetch", "--quiet", "origin"], {
+      cwd: this.repoRoot,
+      timeoutMs: 15_000,
+    });
+    if (!fetchRes.ok) {
+      const result = {
+        ok: false,
+        supported: true,
+        version,
+        branch,
+        localHash,
+        remoteHash: null,
+        behindCount: 0,
+        aheadCount: 0,
+        dirty,
+        hasUpdate: false,
+        latestSubject: null,
+        repoUrl,
+        checkedAt,
+        error: "暂无法连接 GitHub 检查更新（请确认网络或代理畅通）",
+      };
+      this.updateCache = { value: result, at: Date.now() };
+      return result;
+    }
+
+    let upstream = `origin/${branch}`;
+    const upCheck = await runFile("git", ["rev-parse", "--abbrev-ref", "@{u}"], {
+      cwd: this.repoRoot,
+      timeoutMs: 6000,
+    });
+    if (upCheck.ok && upCheck.stdout.trim()) {
+      upstream = upCheck.stdout.trim();
+    }
+
+    const [remoteHashRes, countRes, subjectRes] = await Promise.all([
+      runFile("git", ["rev-parse", "--short", upstream], { cwd: this.repoRoot, timeoutMs: 6000 }),
+      runFile("git", ["rev-list", "--left-right", "--count", `HEAD...${upstream}`], {
+        cwd: this.repoRoot,
+        timeoutMs: 6000,
+      }),
+      runFile("git", ["log", "-1", "--pretty=%s", upstream], {
+        cwd: this.repoRoot,
+        timeoutMs: 6000,
+      }),
+    ]);
+
+    const parts = (countRes.ok ? countRes.stdout.trim() : "0 0").split(/\s+/);
+    const aheadCount = Number.parseInt(parts[0], 10) || 0;
+    const behindCount = Number.parseInt(parts[1], 10) || 0;
+
+    const result = {
+      ok: true,
+      supported: true,
+      version,
+      branch,
+      upstream,
+      localHash,
+      remoteHash: remoteHashRes.ok ? remoteHashRes.stdout.trim() : null,
+      behindCount,
+      aheadCount,
+      dirty,
+      hasUpdate: behindCount > 0,
+      latestSubject: subjectRes.ok ? subjectRes.stdout.trim() : null,
+      repoUrl,
+      checkedAt,
+      error: null,
+    };
+    this.updateCache = { value: result, at: Date.now() };
+    return result;
+  }
+
+  async applyUpdate() {
+    if (!fs.existsSync(path.join(this.repoRoot, ".git"))) {
+      return {
+        ok: false,
+        updated: false,
+        error: "当前目录不是 Git 仓库，无法一键拉取更新。",
+      };
+    }
+
+    const statusRes = await runFile("git", ["status", "--porcelain"], {
+      cwd: this.repoRoot,
+      timeoutMs: 8000,
+    });
+    if (statusRes.ok && statusRes.stdout.trim().length > 0) {
+      return {
+        ok: false,
+        updated: false,
+        dirty: true,
+        error:
+          "检测到本地存在未提交修改，为保护你的文件已阻止自动拉取。请先 git stash 或提交后再点更新。",
+      };
+    }
+
+    const beforeRes = await runFile("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: this.repoRoot,
+      timeoutMs: 6000,
+    });
+    const fromHash = beforeRes.ok ? beforeRes.stdout.trim() : "";
+
+    const pullRes = await runFile("git", ["pull", "--ff-only"], {
+      cwd: this.repoRoot,
+      timeoutMs: 30_000,
+    });
+    this.updateCache = { value: null, at: 0 };
+
+    if (!pullRes.ok) {
+      return {
+        ok: false,
+        updated: false,
+        fromHash,
+        error: (pullRes.stderr || pullRes.error || "git pull --ff-only 失败").trim(),
+      };
+    }
+
+    const afterRes = await runFile("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: this.repoRoot,
+      timeoutMs: 6000,
+    });
+    const toHash = afterRes.ok ? afterRes.stdout.trim() : fromHash;
+    const updated = Boolean(fromHash && toHash && fromHash !== toHash);
+
+    let changedFiles = [];
+    if (updated) {
+      const diffRes = await runFile("git", ["diff", "--name-only", `${fromHash}..${toHash}`], {
+        cwd: this.repoRoot,
+        timeoutMs: 8000,
+      });
+      if (diffRes.ok) {
+        changedFiles = diffRes.stdout
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+      }
+    }
+
+    const shellRebuildRecommended = changedFiles.some((f) => f.startsWith("shell-win/"));
+    const restartRecommended = changedFiles.some(
+      (f) => f.startsWith("hub/") || f.startsWith("services/") || f.startsWith("scripts/")
+    );
+
+    return {
+      ok: true,
+      updated,
+      fromHash,
+      toHash,
+      changedFiles,
+      shellRebuildRecommended,
+      restartRecommended,
+      output:
+        (pullRes.stdout || "").trim() ||
+        (updated ? `已更新 ${fromHash} → ${toHash}` : "已是最新版本"),
+      error: null,
+    };
   }
 
   async runAction(id, action) {

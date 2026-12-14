@@ -425,11 +425,13 @@ export function applyHealthUi(health, agentSnapshot, lang = "zh") {
     setNavDot("happy", "off");
   }
 
-  setSvc(
-    "svc-gembridge",
-    gb.online ? "ok" : "muted",
-    gb.online ? (en ? "GemBridge Online" : "GemBridge 在线") : (en ? "GemBridge Offline" : "GemBridge 离线")
-  );
+  if (gb.online) {
+    setSvc("svc-gembridge", "ok", en ? "GemBridge Online" : "GemBridge 在线");
+  } else if (gb.installed === false) {
+    setSvc("svc-gembridge", "muted", en ? "GemBridge Optional" : "GemBridge 可选");
+  } else {
+    setSvc("svc-gembridge", "warn", en ? "GemBridge Offline" : "GemBridge 离线");
+  }
   setNavDot("plugins", health.ok ? "ok" : "off");
 
   const agents = agentSnapshot?.activeAgents || [];
@@ -442,28 +444,218 @@ export function applyHealthUi(health, agentSnapshot, lang = "zh") {
   }
 }
 
-export function showHealthModal(health) {
+function renderUpdateBoxHtml(updateInfo, en = false) {
+  if (!updateInfo) {
+    return (
+      `<div class="health-update-box">` +
+      `<div class="health-update-head"><strong>${en ? "GitHub Updates" : "GitHub 仓库版本"}</strong>` +
+      `<span class="pill pill-soft">${en ? "Not checked" : "未检查"}</span></div>` +
+      `<p class="hint">${en ? 'Click "Check Updates" to query GitHub for new releases.' : "点击下方「检查更新」，自动对比 GitHub 仓库最新提交。"}</p>` +
+      `</div>`
+    );
+  }
+  const verTag = `v${escapeHtml(updateInfo.version || "0.1.0")}${updateInfo.localHash ? ` · ${escapeHtml(updateInfo.localHash)}` : ""}`;
+  if (!updateInfo.supported) {
+    return (
+      `<div class="health-update-box">` +
+      `<div class="health-update-head"><strong>${en ? "GitHub Updates" : "GitHub 仓库版本"}</strong>` +
+      `<span class="pill pill-soft">${verTag}</span></div>` +
+      `<p class="hint">${escapeHtml(updateInfo.reason || "")}</p>` +
+      `</div>`
+    );
+  }
+  if (!updateInfo.ok) {
+    return (
+      `<div class="health-update-box is-warn">` +
+      `<div class="health-update-head"><strong>${en ? "GitHub Updates" : "GitHub 仓库版本"}</strong>` +
+      `<span class="pill pill-soft">${verTag}</span></div>` +
+      `<p class="hint">${escapeHtml(updateInfo.error || (en ? "Cannot reach GitHub" : "暂无法连接 GitHub"))}</p>` +
+      `</div>`
+    );
+  }
+  if (updateInfo.hasUpdate) {
+    return (
+      `<div class="health-update-box is-update">` +
+      `<div class="health-update-head"><strong>${en ? "New Update Available" : "发现 GitHub 新版本"}</strong>` +
+      `<span class="pill pill-ok">+${escapeHtml(updateInfo.behindCount)} ${en ? "commits" : "个新提交"}</span></div>` +
+      `<p class="health-update-meta">${verTag} → <code>${escapeHtml(updateInfo.remoteHash || "")}</code>${updateInfo.latestSubject ? ` · ${escapeHtml(updateInfo.latestSubject)}` : ""}</p>` +
+      (updateInfo.dirty
+        ? `<p class="hint">${en ? "Local uncommitted edits detected — stash/commit before pulling." : "⚠️ 检测到本地有未提交改动，安全拉取前请先 git stash 或提交。"}</p>`
+        : `<p class="hint">${en ? 'Click "Pull Update" for a safe fast-forward update.' : "工作区干净，可点击「一键拉取更新」安全快进升级。"}</p>`) +
+      `</div>`
+    );
+  }
+  return (
+    `<div class="health-update-box is-ok">` +
+    `<div class="health-update-head"><strong>${en ? "GitHub Updates" : "GitHub 仓库版本"}</strong>` +
+    `<span class="pill pill-ok">${en ? "Up to date" : "已是最新版"} · ${verTag}</span></div>` +
+    (updateInfo.latestSubject
+      ? `<p class="hint">${en ? "Latest:" : "当前提交："}${escapeHtml(updateInfo.latestSubject)}</p>`
+      : "") +
+    `</div>`
+  );
+}
+
+function renderRepairResultHtml(repairResult, en = false) {
+  if (!repairResult) return "";
+  const iconMap = { repaired: "🛠️", ok: "✅", warn: "⚠️", error: "❌", info: "ℹ️" };
+  const rows = (repairResult.actions || [])
+    .map(
+      (item) =>
+        `<div class="health-step is-${escapeAttr(item.status || "info")}">` +
+        `<span class="health-step-icon">${iconMap[item.status] || "•"}</span>` +
+        `<div class="health-step-body"><strong>${escapeHtml(item.name || item.id || "")}</strong>` +
+        `<span>${escapeHtml(item.detail || "")}</span></div></div>`
+    )
+    .join("");
+  return (
+    `<div class="health-repair-box">` +
+    `<div class="health-repair-summary">${escapeHtml(repairResult.summary || (en ? "Auto-repair finished" : "自动修复完成"))}</div>` +
+    (rows ? `<div class="health-repair-list">${rows}</div>` : "") +
+    `</div>`
+  );
+}
+
+function renderApplyResultHtml(applyResult) {
+  if (!applyResult) return "";
+  const cls = applyResult.ok ? "is-ok" : "is-warn";
+  const extra = [];
+  if (applyResult.ok && applyResult.updated) {
+    if (applyResult.shellRebuildRecommended) {
+      extra.push("本次包含桌面壳更新，建议重启运行 scripts/start-agenthub.ps1 重新编译壳子。");
+    } else if (applyResult.restartRecommended) {
+      extra.push("本次包含后台服务更新，建议重启桌面端生效。");
+    } else {
+      extra.push("本次为前端/文档更新，按 Ctrl+R 刷新页面即可生效。");
+    }
+  }
+  return (
+    `<div class="health-update-box ${cls}">` +
+    `<div class="health-update-head"><strong>${applyResult.ok ? "✅ 更新结果" : "⚠️ 更新提示"}</strong></div>` +
+    `<p class="hint">${escapeHtml(applyResult.ok ? applyResult.output : applyResult.error || "更新失败")}</p>` +
+    (extra.length ? `<p class="hint">${escapeHtml(extra.join(" "))}</p>` : "") +
+    `</div>`
+  );
+}
+
+export function showHealthModal(health, options = {}) {
+  const {
+    lang = "zh",
+    updateInfo = null,
+    repairResult = null,
+    applyResult = null,
+    onRepair = null,
+    onCheckUpdate = null,
+    onApplyUpdate = null,
+  } = options;
+  const en = lang === "en";
   const gem = health?.geminiBridge || {};
   const muse = health?.museGuard || {};
   const cospan = health?.cospan || {};
   const proc = health?.processes || {};
+  const gb = health?.gemBridge || {};
   const engines = Object.entries(cospan.engines || {})
     .map(([k, ok]) => `${k}:${ok ? "✓" : "✗"}`)
     .join("  ");
 
+  const gbText = gb.online
+    ? (en ? "127.0.0.1:8787 Online" : "127.0.0.1:8787 在线")
+    : gb.installed === false
+      ? (en ? "Not installed (Optional)" : "未安装（可选组件）")
+      : (en ? "Installed · Offline (Click Auto-Repair)" : "已安装 · 离线（可一键修复）");
+
+  const actions = [];
+
+  if (typeof onRepair === "function") {
+    actions.push({
+      label: en ? "Auto-Repair" : "一键自动修复",
+      className: "btn btn-primary",
+      onClick: async ({ modal }) => {
+        const btns = modal.querySelectorAll(".modal-actions button");
+        btns.forEach((b) => { b.disabled = true; });
+        try {
+          const res = await onRepair();
+          showHealthModal(res?.health || health, {
+            ...options,
+            repairResult: res,
+          });
+        } catch (err) {
+          showToast(`${en ? "Auto-repair failed: " : "自动修复失败："}${err.message}`, "error");
+          btns.forEach((b) => { b.disabled = false; });
+        }
+      },
+    });
+  }
+
+  if (typeof onCheckUpdate === "function") {
+    actions.push({
+      label: en ? "Check Updates" : "检查更新",
+      className: "btn btn-ghost",
+      onClick: async ({ modal }) => {
+        const btns = modal.querySelectorAll(".modal-actions button");
+        btns.forEach((b) => { b.disabled = true; });
+        try {
+          const nextUpdate = await onCheckUpdate();
+          showHealthModal(health, {
+            ...options,
+            updateInfo: nextUpdate,
+            applyResult: null,
+          });
+        } catch (err) {
+          showToast(`${en ? "Update check failed: " : "检查更新失败："}${err.message}`, "error");
+          btns.forEach((b) => { b.disabled = false; });
+        }
+      },
+    });
+  }
+
+  if (typeof onApplyUpdate === "function" && updateInfo?.hasUpdate) {
+    actions.push({
+      label: en ? "Pull Update" : "一键拉取更新",
+      className: "btn btn-primary",
+      onClick: async ({ modal }) => {
+        const btns = modal.querySelectorAll(".modal-actions button");
+        btns.forEach((b) => { b.disabled = true; });
+        try {
+          const res = await onApplyUpdate();
+          const refreshedUpdate = res?.ok && typeof onCheckUpdate === "function"
+            ? await onCheckUpdate()
+            : updateInfo;
+          showHealthModal(health, {
+            ...options,
+            updateInfo: refreshedUpdate,
+            applyResult: res,
+          });
+        } catch (err) {
+          showToast(`${en ? "Update failed: " : "拉取更新失败："}${err.message}`, "error");
+          btns.forEach((b) => { b.disabled = false; });
+        }
+      },
+    });
+  }
+
+  actions.push({
+    label: en ? "Done" : "完成",
+    className: "btn btn-ghost",
+    onClick: closeModal,
+  });
+
   openModal({
-    title: "系统体检报告",
+    title: en ? "System Health & Updates" : "系统体检与更新",
     bodyHtml:
       `<dl class="kv">` +
-      `<dt>Hub 端口</dt><dd>127.0.0.1:${escapeHtml(health?.hubPort ?? 47880)} · 在线</dd>` +
-      `<dt>Gemini 桥</dt><dd>${gem.online ? (gem.extensionConnected ? "在线 · Chrome 扩展已握手" : "在线 · 等待 Chrome 扩展") : "离线"}</dd>` +
-      `<dt>Muse 守卫</dt><dd>${muse.online ? (muse.blocked ? "在线 · 已触发 95% 熔断" : `在线 · 剩余 ${muse.remainingPercent ?? "?"}%`) : "离线"}</dd>` +
-      `<dt>cospan</dt><dd>${cospan.available ? engines : "不可用"}</dd>` +
-      `<dt>GemBridge</dt><dd>${health?.gemBridge?.online ? "127.0.0.1:8787 在线" : "离线"}</dd>` +
-      `<dt>桌面宿主</dt><dd>Happy:${proc.happy ? "运行中" : "未运行"} · Muse4AI:${proc.muse4ai ? "运行中" : "未运行"}</dd>` +
+      `<dt>${en ? "Hub Port" : "Hub 端口"}</dt><dd>127.0.0.1:${escapeHtml(health?.hubPort ?? 47880)} · ${en ? "Online" : "在线"}</dd>` +
+      `<dt>${en ? "Gemini Bridge" : "Gemini 桥"}</dt><dd>${gem.online ? (gem.extensionConnected ? (en ? "Online · Extension Live" : "在线 · Chrome 扩展已握手") : (en ? "Online · Waiting Chrome Extension" : "在线 · 等待 Chrome 扩展")) : (en ? "Offline" : "离线")}</dd>` +
+      `<dt>${en ? "Muse Guard" : "Muse 守卫"}</dt><dd>${muse.online ? (muse.blocked ? (en ? "Online · 95% Tripped" : "在线 · 已触发 95% 熔断") : (en ? `Online · ${muse.remainingPercent ?? "?"}% Left` : `在线 · 剩余 ${muse.remainingPercent ?? "?"}%`)) : (en ? "Offline" : "离线")}</dd>` +
+      `<dt>cospan</dt><dd>${cospan.available ? engines : (en ? "Unavailable" : "不可用")}</dd>` +
+      `<dt>GemBridge</dt><dd>${escapeHtml(gbText)}</dd>` +
+      `<dt>${en ? "Desktop Apps" : "桌面宿主"}</dt><dd>Happy:${proc.happy ? (en ? "Running" : "运行中") : (en ? "Idle" : "未运行")} · Muse4AI:${proc.muse4ai ? (en ? "Running" : "运行中") : (en ? "Idle" : "未运行")}</dd>` +
       `</dl>` +
-      `<p class="hint">检查时间：${escapeHtml(health?.timestamp || "")}</p>`,
-    actions: [{ label: "完成", className: "btn btn-primary", onClick: closeModal }]
+      renderRepairResultHtml(repairResult, en) +
+      renderUpdateBoxHtml(updateInfo, en) +
+      renderApplyResultHtml(applyResult) +
+      `<p class="hint">${en ? "Checked at: " : "检查时间："}${escapeHtml(health?.timestamp || "")}</p>`,
+    actions,
   });
 }
 

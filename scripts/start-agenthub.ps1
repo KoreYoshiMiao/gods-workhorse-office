@@ -75,12 +75,31 @@ function Test-LocalPort {
     }
 }
 
+function Ensure-LoopbackNoProxy {
+    foreach ($varName in @('NO_PROXY', 'no_proxy')) {
+        $raw = [Environment]::GetEnvironmentVariable($varName, 'Process')
+        $items = @()
+        if (-not [string]::IsNullOrWhiteSpace($raw)) {
+            $items = @($raw.Split(',') | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+        }
+        foreach ($hostName in @('127.0.0.1', 'localhost', '::1')) {
+            if ($items -notcontains $hostName) {
+                $items += $hostName
+            }
+        }
+        [Environment]::SetEnvironmentVariable($varName, ($items -join ','), 'Process')
+    }
+}
+
+Ensure-LoopbackNoProxy
+
 function Start-NodeService {
     param(
         [string]$Name,
         [string]$WorkingDirectory,
         [string]$ScriptName,
-        [int]$Port
+        [int]$Port,
+        [switch]$ClearProxy
     )
 
     if (Test-LocalPort -Port $Port) {
@@ -96,6 +115,15 @@ function Start-NodeService {
 
     $stdoutPath = Join-Path $logDirectory ("{0}.out.log" -f $Name)
     $stderrPath = Join-Path $logDirectory ("{0}.err.log" -f $Name)
+    $proxyKeys = @('HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy', 'ALL_PROXY', 'all_proxy', 'NODE_USE_ENV_PROXY')
+    $savedProxy = @{}
+    if ($ClearProxy) {
+        foreach ($k in $proxyKeys) {
+            $savedProxy[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+            [Environment]::SetEnvironmentVariable($k, $null, 'Process')
+        }
+        [Environment]::SetEnvironmentVariable('NODE_USE_ENV_PROXY', '0', 'Process')
+    }
     try {
         $process = Start-Process `
             -FilePath $nodeExe `
@@ -116,6 +144,13 @@ function Start-NodeService {
     catch {
         Write-Warning "Could not start ${Name}: $($_.Exception.Message)"
     }
+    finally {
+        if ($ClearProxy) {
+            foreach ($k in $proxyKeys) {
+                [Environment]::SetEnvironmentVariable($k, $savedProxy[$k], 'Process')
+            }
+        }
+    }
 }
 
 $geminiBridgeDirectory = Join-Path $repoRoot 'services\gemini-web-bridge'
@@ -132,12 +167,14 @@ Start-NodeService `
     -Name 'gemini-bridge' `
     -WorkingDirectory $geminiBridgeDirectory `
     -ScriptName 'bridge-daemon.mjs' `
-    -Port 8085
+    -Port 8085 `
+    -ClearProxy
 Start-NodeService `
     -Name 'muse-guard' `
     -WorkingDirectory $museGuardDirectory `
     -ScriptName 'guard-proxy.mjs' `
-    -Port 47822
+    -Port 47822 `
+    -ClearProxy
 
 if (-not (Test-LocalPort -Port 8787)) {
     $gbTask = Get-ScheduledTask -TaskName 'LAGK-Task-Gateway' -ErrorAction SilentlyContinue
@@ -148,13 +185,32 @@ if (-not (Test-LocalPort -Port 8787)) {
         }
         catch {
         }
+        for ($i = 0; $i -lt 6; $i++) {
+            Start-Sleep -Milliseconds 250
+            if (Test-LocalPort -Port 8787) { break }
+        }
     }
-    else {
+    if (-not (Test-LocalPort -Port 8787)) {
+        $gbExePath = $null
         $gbCmd = Get-Command gembridge -ErrorAction SilentlyContinue
         if ($null -ne $gbCmd) {
+            $gbExePath = $gbCmd.Source
+        }
+        else {
+            foreach ($cand in @(
+                (Join-Path $env:USERPROFILE '.local\bin\gembridge.exe'),
+                (Join-Path $env:APPDATA 'npm\gembridge.cmd')
+            )) {
+                if (Test-Path -LiteralPath $cand) {
+                    $gbExePath = $cand
+                    break
+                }
+            }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($gbExePath)) {
             try {
-                Start-Process -FilePath $gbCmd.Source -ArgumentList @('restart') -WindowStyle Hidden
-                Write-Host 'Starting GemBridge on port 8787...'
+                Start-Process -FilePath $gbExePath -ArgumentList @('restart') -WindowStyle Hidden
+                Write-Host 'Starting GemBridge on port 8787 via CLI fallback...'
             }
             catch {
             }
