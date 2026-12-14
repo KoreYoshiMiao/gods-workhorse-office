@@ -25,7 +25,7 @@ Running **Codex**, **Antigravity**, **DeepSeek Harness (DSH)**, **Gemini Web**, 
 
 | Who You Are | Problems Solved Out of the Box |
 |---|---|
-| **👨‍💻 Developers & Indie Engineers** | End 5-window juggling; appoint any engine as Lead with full forward & reverse cross-dispatch; strict `@mention` zero-broadcast routing; zero-plaintext MCP secret proxy & pre-push privacy gate. |
+| **👨‍💻 Developers & Indie Engineers** | End 5-window juggling; appoint any engine as Lead with full forward & reverse cross-dispatch; strict `@mention` zero-broadcast routing; **control all 5 engines remotely from your phone via the Happy Mobile App**; zero-plaintext MCP secret proxy & pre-push privacy gate. |
 | **🎬 Content Creators, Media Teams & Solo Builders** | **Unlock Gemini Web & Meta Muse free/subscription web quotas** without extra API bills, leverage **Muse4AI's native multi-account switching**, get **lossless Gemini Web images straight into the Command Room lightbox** alongside **Muse4AI's native lossless local image & video downloads** — completing an end-to-end "topic → script → image/video → local editing & publishing" loop! |
 
 ---
@@ -58,6 +58,7 @@ Running **Codex**, **Antigravity**, **DeepSeek Harness (DSH)**, **Gemini Web**, 
 2. **Multi-Engine Dispatch, Web Quota Unlock & Lossless Media Workflow (`hub/` + `services/` + `templates/`)**
    - **Command Room dispatch + bidirectional `cospan`/MCP setup**: Appoint your current Lead (Overseer) and `@mention`-dispatch from Hub to all 5 engines out of the box; paired with `cospan` and our local MCP bridges (`GemBridge`, `gemini-web-bridge`, `muse-quota-guard`, `mcp-stdio-proxy`, plus starter prompt/config templates in [`templates/`](./templates/)), agents across Antigravity, Codex, DSH, and Happy can cross-call each other in both directions (built-in Hub `/mcp` reverse endpoint planned for v0.2).
    - **Unlock Web Quotas + Muse4AI Native Multi-Account Relay**: Turn your existing **Gemini Web** (chat + image) and **Meta Muse** (chat + image + video) web quotas into local MCP tools with zero extra API bills, leveraging **Muse4AI's built-in multi-account switching & proxy pool**.
+   - **Mobile Remote Control via Happy App (Live in v0.1)**: No need to wait for the v1.0 PWA — with `cospan`, `GemBridge`, `gemini_web`, and `muse4ai` wired into Happy's `mcp.toml` (hot-editable in our Plugins Hub), you can pull out the **Happy mobile app (iOS / Android)** anywhere and remotely command all five engines on your home Windows PC.
    - **Lossless Local Media**: Generated high-res images from Gemini Web are saved losslessly to disk and shown inline in the Command Room lightbox, while Muse4AI natively saves high-res generated images and videos directly to your local workspace.
 3. **Muse 95% Free Weekly Quota Circuit-Breaker (`services/muse-quota-guard/`)**
    - Reads local `muse.sqlite` in **read-only** mode without spending extra upstream requests.
