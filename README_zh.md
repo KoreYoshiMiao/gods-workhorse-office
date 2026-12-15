@@ -7,6 +7,7 @@
     <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/stargazers"><img src="https://img.shields.io/github/stars/KoreYoshiMiao/gods-workhorse-office?style=flat&color=f59e0b" alt="Stars" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981.svg" alt="License MIT" /></a>
     <img src="https://img.shields.io/badge/Windows-10%2F11_x64-0ea5e9.svg" alt="Windows" />
+    <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-111827.svg" alt="macOS" />
     <img src="https://img.shields.io/badge/Node-%3E%3D22.13-22c55e.svg" alt="Node 22.13+" />
   </p>
   <p><strong>操作员坐镇上帝视角，选定总指挥当监工，五位 AI 牛马同窗待命——@ 谁谁干活。</strong></p>
@@ -29,7 +30,7 @@
 
 同时用 **Codex**、**Antigravity（反重力）**、**DeepSeek Harness（DSH）**、**Gemini 网页端** 和 **Meta Muse（小缪）** 时，痛点非常真实：桌面上五个窗口来回切、复制粘贴接力；一不小心群发广播就把无关引擎额度烧光；Gemini 和 Muse 网页端明明有超值免费/订阅额度，想生图或生视频却只能手动点网页、再一张张右键保存；自动化跑太急还容易触发风控或扩展休眠掉线。
 
-**上帝的牛马办公室（God's Workhorse Office · AgentHub Mesh）** 把五位引擎收进同一个轻盈可爱的 Windows 桌面中枢里——你坐在操作员/上帝端，**随时可以指定任意一端当总指挥（监工），五端正向、反向全都能互相调度**；任务栏只占一个图标，侧边栏支持自动隐藏与常驻切换，默认奶白浅色可爱风；严格 `@` 点名零广播，没被点名的小伙伴安安静静待着，不抢话也不偷烧额度。
+**上帝的牛马办公室（God's Workhorse Office · AgentHub Mesh）** 把五位引擎收进同一个轻盈可爱的 Windows / macOS 桌面中枢里——你坐在操作员/上帝端，**随时可以指定任意一端当总指挥（监工），五端正向、反向全都能互相调度**；任务栏只占一个图标，侧边栏支持自动隐藏与常驻切换，默认奶白浅色可爱风；严格 `@` 点名零广播，没被点名的小伙伴安安静静待着，不抢话也不偷烧额度。
 
 | 你是谁 | 帮你彻底解决什么痛点 |
 |---|---|
@@ -65,7 +66,10 @@ AgentHub Mesh 并不是简单的网页套壳，而是针对真实多 Agent 桌�
 
 - **总指挥室一键派五端 + `v0.1.2` 原生反向 `/mcp` 可视化调度中枢**：不仅支持在桌面端选定总指挥 `@` 派五端，还内置标准 **Streamable HTTP MCP 入口 `http://127.0.0.1:47880/mcp`**（暴露 `office_list_rooms` / `office_create_room` / `office_dispatch` / `office_read_room`）与零依赖 CLI `scripts/office-dispatch.mjs`（即插模板见 [`templates/office-mcp-snippet.json`](./templates/office-mcp-snippet.json)）。以后**任何外部主控 Agent（Antigravity / Codex / DSH / Claude / Happy）发起跨端派单或新开任务房间，都会通过 SSE 实时呈现在你的总指挥室面板中**（带派单人头像与目标萌宠实时干活状态），告别黑盒后台调度！
 - **把网页端额度盘活成 Agent 本地工具**：直接复用你已登录的 **Gemini 网页端额度**（对话 + 生图）与 **Meta Muse 网页端免费周额度**（对话 + 生图 + 生视频），免额外买昂贵云端 API；并可直接使用 **Muse4AI 原生多账号切换与代理池** 接力免费额度。
-- **出门也能手机远程操控（借用 Happy 手机端）**：v0.1 无需等到 v1.0 PWA！只要在「插件与部署库」的 Happy 热配置里启用 `cospan`、`GemBridge`、`gemini_web`、`muse4ai` 等本地 MCP，出门在外打开 **Happy 手机 App（iOS / Android）** 就能直接远程指挥电脑上的五位引擎继续写代码、查资料或出图。
+- **出门也能手机远程操控（借用 Happy 手机端）**：只要在「插件与部署库」的 Happy 热配置里启用 `cospan`、`GemBridge`、`gemini_web`、`muse4ai` 等本地 MCP，出门在外打开 **Happy 手机 App（iOS / Android）** 就能直接远程指挥电脑上的五位引擎继续写代码、查资料或出图。
+- **防绕过 47880 双层机制（零黑盒调度）**：
+  - **第 1 层（主动引导）**：内置跨平台幂等脚本 `scripts/install-office-rules.mjs`（支持 `--dry-run` / `--check` / `--register-mcp`，改前自动 `.bak` 备份），为 Antigravity / Codex / DSH 自动写入防绕过规则：当 `127.0.0.1:47880` 在线时优先走 `office_dispatch` MCP 或 `office-dispatch.mjs`；
+  - **第 2 层（被动兜底镜像）**：`hub/lib/cospan-watcher.mjs` 每 3 秒轻量增量监听本地 `cospan` 活跃任务目录，自动跳过 Hub 自己发起的任务与历史旧任务；发现绕过 47880 的实时任务时，严格按任务 `cwd` 匹配**最近活跃的同目录房间**（或自动新建专属镜像房间，绝不跨项目串房）并实时镜像进度与结果。
 - **生图 / 生视频无损拿回本地**：Gemini 网页端生成的高清图由扩展桥**无损落盘回本地**并在总指挥室灯箱直接预览；Muse4AI 原生将生图与生视频成品无损保存至本地工作区，方便创作者与开发者立刻二次剪辑、排版或交给下一位 Agent 接着干活。
 
 ### 3. Muse 95% 免费周额度自动熔断守卫（`services/muse-quota-guard/`）
@@ -152,22 +156,107 @@ cd ..\..
 powershell -ExecutionPolicy Bypass -File scripts\start-agenthub.ps1
 ```
 
-完整 7 步端到端测试流程详见 [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md)。
+Windows 完整 7 步端到端测试流程详见 [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md)。
 
 ---
 
-## 路线图 & v0.2 预告
+## 双版本发行：轻量包版 vs 集合体一体化版
 
-- **v0.1（当前版本）**：Windows 单窗口五引擎中枢、严格 `@mention` 零广播总指挥室、5 位动态角色立绘、浅色可爱/星夜暗色/跟随系统三态主题、`中 / EN` 双语界面、原生窗口无边框贴合（含托盘唤醒与复用 Chrome 登录态）、Muse 95% 熔断守卫、防封共享桥 + MV3 心跳保活、Happy/Muse4AI 双端汉化补丁、AI 一键部署剧本与隐私扫描门禁。
-- **v0.2（即将到来）**：
-  - 🐾 **「上帝的牛马办公室」监工（拿小鞭子）与群聊桌宠互动**：接入已就绪的 `GET /api/events` SSE 状态流，与 [`lokicorvus/crosspet`](https://github.com/lokicorvus/crosspet) 深度联动——选定的总指挥化身「手拿小鞭子的监工」，在群聊与桌面与被 `@` 派去干活的打工牛马桌宠实时互动（详见 [docs/ROADMAP-PET.md](./docs/ROADMAP-PET.md)）。
-  - 📊 **Agent HUD 额度 / 余额 / Token 流速遥测模块**：在工作台内嵌或悬浮展示各引擎 5 小时 / 7 天 / 周额度环、钱包余额、实时流速与冷却倒计时，一目了然。
-  - 💬 **卡通形象气泡框新手引导向导**：首次手动安装时，由五位小伙伴以漫画气泡框手把手引导账号绑定、路由与代理配置、Chrome 扩展重载、95% 守卫体检与第一次 `@` 派单。
-  - 🎨 **跨全应用深色主题统一联动 & Happy 合规源码级汉化探索**：补齐跨所有内嵌应用的一键深色联动，并探索不破坏官方签名的开源编译本地化体验。
-  - 🔄 **Hub 内置 `/mcp` 反向互调闭环 & 聊天室原生视频播放**：让任意客户端开箱即可反向调用总指挥室，并在聊天室直接内嵌播放 Muse4AI 生视频成品。
-  - ⚡ **WorkBuddy 积分池接入（via DSH） & 客户端 MCP 自动探测向导**：提供低成本算力路由模板，并自动识别本机已装 AI 客户端一键生成去明文代理配置。
-- **v0.3**：macOS 原生适配（`launchd` 守护与跨平台桌面壳）。
-- **v1.0**：同源前端升级为移动端 PWA，手机随时随地远程指挥五引擎。
+为了同时兼顾「极客极致轻量化」和「Windows / macOS 开箱即用」，每次发版都会通过 [`.github/workflows/release-editions.yml`](./.github/workflows/release-editions.yml) 并行构建并发布**两个版本**，共享同一套核心中枢、防绕过双层机制与全量汉化词表：
+
+| 版本 | 适用平台 | 形态与核心特点 | 适合谁 |
+|---|---|---|---|
+| **① 轻量包版本（Lite Edition）** | Windows 10/11 x64（及源码脚本跨平台） | `<270 KB` 原生 WinForms + WebView2 壳（`AgentHubShell.exe`）+ 核心 Hub / UI / 服务 / 补丁脚本；无边框贴合你本机已安装的 Happy / Muse4AI / Chrome，体积极小、启动秒开。 | 已经装好本地工具、追求极致轻量化与零内存占用的 Windows 极客。 |
+| **② 集合体一体化应用版本（All-in-One Edition）** | **macOS（Apple Silicon `arm64` & Intel `x64`）** + **Windows x64** | Electron 45 统一桌面客户端（`shell-electron/`）：**真源码级内嵌**完整 **Muse4AI**（2,386 条简体中文 + 多源出口 IP 代理兜底防 `ipinfo.io` 429 误杀）+ 完整 **Happy Desktop**（2,821 条 99.56% 全界面简体中文 + 新机器零前置官方 `happy-agent` 自动下载与中文进度条）+ **内置 Gemini 网页端 Chromium 浏览器与桥接** + 本地服务全托管。 | macOS 用户，以及想下载一个安装包打开即用、不想折腾多软件贴合的 Windows 用户。 |
+
+---
+
+## macOS（Apple Silicon & Intel）与一体化集合版使用
+
+一体化桌面壳（`shell-electron/`）在同一个原生窗口内提供 **总指挥室 + 内置 Happy Desktop（全量中文 & 自动安装 `happy-agent`）+ 内置 Muse4AI（全量中文 & 多源代理兜底）+ 内置 Gemini Chromium 浏览器与桥接**，无需跨进程窗口贴合。Apple Silicon（`arm64`）、Intel（`x86_64`）与 Windows 共用同一套源码。
+
+### 1. 源码一键启动
+
+前置条件：macOS 12+（或 Windows 10/11）、Node.js **22.13+**（构建内嵌应用建议 Node **24** + `pnpm 10`）。macOS 推荐用 [Homebrew](https://brew.sh/) 安装 `node`；Apple Silicon 的 Homebrew 前缀为 `/opt/homebrew`，Intel 为 `/usr/local`。
+
+```bash
+git clone https://github.com/KoreYoshiMiao/gods-workhorse-office.git
+cd gods-workhorse-office
+
+# 首次启动会自动安装 Gemini 桥与 Muse 守卫依赖
+bash scripts/start-agenthub.sh
+```
+
+如需本地从源码构建集合体一体化壳（内嵌 Muse4AI + Happy Desktop）：
+
+```bash
+cd shell-electron
+npm install --no-audit --no-fund
+npm run build:embedded   # 自动拉取 MIT 上游源码编译内嵌 Muse4AI 与 Happy，并打入全量简体中文
+npm run check
+npm start
+```
+
+推送前请运行 `bash scripts/scan-privacy.sh`（Windows 运行 `scripts/scan-privacy.ps1`），确保没有本机路径、密钥或构建产物残留。
+
+### 2. GitHub Actions 双版本自动发包 + 免费真 Mac 冒烟验包
+
+仓库内置 [`.github/workflows/release-editions.yml`](./.github/workflows/release-editions.yml)（以及单独快速验证 macOS 的 [`.github/workflows/release-macos.yml`](./.github/workflows/release-macos.yml)）：
+
+- **手动触发**：GitHub → **Actions** → **Release Dual Editions (Lite + All-in-One)** → **Run workflow**；
+- **打标签自动发布**：`git tag v0.1.3 && git push origin v0.1.3`，自动在 GitHub Release 同时挂载：
+  - **轻量包版本**：`gods-workhorse-office-lite-win-x64-*.zip` + 独立 `<270KB` `AgentHubShell-*.exe`；
+  - **集合体版本**：Windows `x64`（`.exe` 安装包 + `.zip`）与 macOS `arm64` / `x64`（`.dmg` + `.zip`）；
+- **免费云端真 Apple Silicon 实机冒烟**：每次打完 macOS `.dmg` 后，流水线直接在 GitHub `macos-latest`（真 M 芯片 Mac）上挂载 `.dmg` → 校验解包后的内嵌 Muse4AI/Happy 产物 → 启动 `.app` 探活 `127.0.0.1:47880/api/health` → 上传 `gods-workhorse-office-macos-smoke` 日志与窗口截图报告。
+
+未配置 Apple Developer ID 时，工作流会设置 `CSC_IDENTITY_AUTO_DISCOVERY=false`，产出未签名 / ad-hoc 签名包；这类开源构建**未经 Apple 公证**。
+
+### 3. 首次打开（Gatekeeper）
+
+未公证应用首次打开会被 Gatekeeper 拦截。任选其一：
+
+```bash
+# 方式 A：移除当前用户的下载隔离属性，然后正常打开
+xattr -cr "/Applications/Gods Workhorse Office.app"
+open "/Applications/Gods Workhorse Office.app"
+```
+
+- **方式 B**：在 Finder 中右键（或 Control + 单击）应用 → **打开** → 在弹窗中再次确认 **打开**。
+- 若 DMG 内应用名不同，以实际名称为准并替换命令中的路径。
+- 只需在首次打开时处理；**不要**全局关闭 Gatekeeper，也不要执行 `spctl --master-disable`。
+
+### 4. 开机自启（LaunchAgents）
+
+两个后台服务都提供 `register-autostart.sh`，会在 `~/Library/LaunchAgents/` 安装 `com.agenthub.*.plist` 并立即加载：
+
+```bash
+# Gemini 网页桥（127.0.0.1:8085 / 8086）
+bash services/gemini-web-bridge/register-autostart.sh
+
+# Muse 95% 额度守卫（127.0.0.1:47822 → 47821）
+bash services/muse-quota-guard/register-autostart.sh
+
+# 卸载（追加 --uninstall）
+bash services/gemini-web-bridge/register-autostart.sh --uninstall
+bash services/muse-quota-guard/register-autostart.sh --uninstall
+```
+
+日志同样位于 `~/Library/Logs/AgentHubMesh/`。完整真机验收步骤见 [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) 的「macOS 真机首测验收清单」。
+
+---
+
+## 路线图（Roadmap）
+
+- **v0.1.0 ~ v0.1.2（已发布）**：Windows `<270KB` 原生无边框贴合壳、严格 `@mention` 零广播总指挥室、5 位动态角色立绘、浅色可爱/星夜暗色/跟随系统三态主题、`中 / EN` 双语界面、Muse 95% 熔断守卫、防封共享桥 + MV3 心跳保活、反向 `/mcp` 可视化调度中枢与隐私扫描门禁。
+- **v0.1.3（当前版本 · macOS 适配 & 双版本一体化）**：
+  - 📦 **双版本同步发行**：保留 `<270KB` 轻量包版本（Lite），同步推出 **macOS（Apple Silicon & Intel）+ Windows 集合体一体化应用版本（All-in-One，Electron 45）**，并在 GitHub `macos-latest` 真 M 芯片 Mac 上自动跑挂载启动冒烟与截屏验收；
+  - 🧩 **源码级真内嵌 + 全量中文**：构建期直接从 MIT 上游源码编译内嵌 **Muse4AI**（2,386 条简体中文 + 4 源出口 IP 代理兜底防 `ipinfo.io` 429 误杀）与 **Happy Desktop**（2,821 条 99.56% 全界面简体中文 + 新机器零前置官方 `happy-agent` 自动下载与进度条 + 自动跳过已完成引导页），外加内置 Gemini Chromium 浏览器与 WS 桥接；
+  - 🛡️ **防绕过 47880 两层机制**：`scripts/install-office-rules.mjs` 跨平台规则落盘 + `hub/lib/cospan-watcher.mjs` 按 `cwd` 精准隔离镜像，确保任何会话的跨 Agent 派单都实时可见、不串房。
+- **v0.2（下一大版本规划）**：
+  - 🐾 **「上帝的牛马办公室」监工（拿小鞭子）与群聊桌宠互动**：接入已就绪的 `GET /api/events` SSE 状态流，与 [`lokicorvus/crosspet`](https://github.com/lokicorvus/crosspet) 深度联动（详见 [docs/ROADMAP-PET.md](./docs/ROADMAP-PET.md)）；
+  - 📊 **Agent HUD 额度 / 余额 / Token 流速遥测融合 & 聊天室原生视频播放**：工作台内嵌各引擎额度环与流速遥测，聊天室直接播放 Muse4AI 生视频成品；
+  - 💬 **卡通形象气泡框新手引导向导 & 更多引擎/算力池接入**：首次安装漫画气泡引导、WorkBuddy 积分池模板与一键去明文 MCP 代理向导；
+  - 🍎 **macOS 签名公证与自动更新体验打磨**：支持接入 Apple Developer ID 公证与跨平台增量自动更新。
 
 ---
 

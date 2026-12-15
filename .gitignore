@@ -8,6 +8,11 @@ shell-win/packages/
 shell-win/AgentHubShell.exe
 shell-win/*.dll
 shell-win/*.pdb
+shell-electron/dist/
+shell-electron/out/
+shell-electron/release/
+shell-electron/.cache/
+shell-electron/embedded/
 
 # Logs, runtime data, and local backups
 *.log
@@ -43,8 +48,11 @@ profiles/
 *.asar
 *.asar.new
 *.nupkg
+*.dmg
+*.app/
 
 # OS junk
 .DS_Store
 Thumbs.db
 desktop.ini
+.serena/

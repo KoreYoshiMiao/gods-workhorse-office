@@ -1,0 +1,318 @@
+name: Release Dual Editions (Lite + All-in-One)
+
+# Builds and publishes BOTH product editions on every version tag (`v*`) or manual dispatch:
+#   1. Lite Edition (Windows <270KB native WinForms + WebView2 shell + lightweight scripts/hub bundle)
+#   2. All-in-One Edition (Unified Electron 45 app with embedded Muse4AI, Happy Desktop & Gemini Web)
+#      - Windows x64 (NSIS installer + ZIP)
+#      - macOS Apple Silicon arm64 + Intel x64 (DMG + ZIP) + real Apple Silicon smoke test & screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-editions-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-lite-windows:
+    name: "Lite Edition (Windows <270KB Shell + Core)"
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run syntax & privacy checks
+        shell: pwsh
+        run: |
+          npm run check
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/scan-privacy.ps1
+
+      - name: Build lightweight Windows native shell (<270KB)
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File shell-win/build-shell.ps1
+          $exe = Get-Item shell-win/bin/AgentHubShell.exe
+          Write-Host "Built AgentHubShell.exe ($($exe.Length) bytes)"
+
+      - name: Package Lite Edition ZIP
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}" -replace '[^A-Za-z0-9._-]', '-'
+          $stage = Join-Path $env:TEMP "agenthub-lite-$tag"
+          Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          foreach ($dir in @("hub", "ui", "assets", "services", "scripts", "patches", "extensions", "docs")) {
+            if (Test-Path $dir) {
+              Copy-Item $dir -Destination (Join-Path $stage $dir) -Recurse -Force
+            }
+          }
+          foreach ($file in @("package.json", "README.md", "README_zh.md", "DEPLOY_FOR_AGENT.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
+            if (Test-Path $file) {
+              Copy-Item $file -Destination (Join-Path $stage $file) -Force
+            }
+          }
+          # Include compiled light shell binary & WebView2 runtime bindings only
+          $shellOut = Join-Path $stage "shell-win\bin"
+          New-Item -ItemType Directory -Force -Path $shellOut | Out-Null
+          Copy-Item "shell-win\bin\*" -Destination $shellOut -Force
+          foreach ($src in @("shell-win\build-shell.ps1", "shell-win\app.manifest", "shell-win\Program.cs")) {
+            if (Test-Path $src) {
+              Copy-Item $src -Destination (Join-Path $stage $src) -Force
+            }
+          }
+          # Clean any runtime data/caches inside staged bundle
+          Get-ChildItem $stage -Recurse -Directory -Include "node_modules","__pycache__","logs","data" -ErrorAction SilentlyContinue |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+          New-Item -ItemType Directory -Force -Path "release-out\lite" | Out-Null
+          $zipPath = "release-out\lite\gods-workhorse-office-lite-win-x64-$tag.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
+          Copy-Item "shell-win\bin\AgentHubShell.exe" -Destination "release-out\lite\AgentHubShell-$tag.exe" -Force
+          Get-ChildItem "release-out\lite" | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload Lite Edition artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gods-workhorse-office-lite-win-x64
+          path: release-out/lite/*
+          if-no-files-found: error
+          retention-days: 14
+
+  release-allinone-windows:
+    name: "All-in-One Edition (Windows Electron 45)"
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      CI: "true"
+      NODE_OPTIONS: "--max-old-space-size=4096"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Privacy and leak scan
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/scan-privacy.ps1
+
+      - name: Install Gemini bridge & Electron shell dependencies
+        shell: pwsh
+        run: |
+          npm --prefix services/gemini-web-bridge install --no-audit --no-fund
+          npm --prefix shell-electron install --no-audit --no-fund
+          npm --prefix shell-electron run check
+
+      - name: Build embedded Muse4AI and Happy Desktop apps
+        shell: pwsh
+        run: npm --prefix shell-electron run build:embedded
+
+      - name: Build Windows All-in-One installer & ZIP
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm --prefix shell-electron run build:win
+
+      - name: Verify Windows All-in-One artifacts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem shell-electron/dist -File | Where-Object { $_.Extension -in ".exe",".zip" }
+          if ($files.Count -eq 0) {
+            Write-Error "No .exe or .zip produced under shell-electron/dist"
+            exit 1
+          }
+          $files | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Upload Windows All-in-One artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gods-workhorse-office-allinone-win-x64
+          path: |
+            shell-electron/dist/*.exe
+            shell-electron/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release-allinone-macos:
+    name: "All-in-One Edition (macOS arm64 + x64 + Real Mac Smoke)"
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      CI: "true"
+      NODE_OPTIONS: "--max-old-space-size=4096"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Privacy and leak scan (POSIX parity)
+        run: bash scripts/scan-privacy.sh
+
+      - name: Install Gemini bridge & Electron shell dependencies
+        run: |
+          set -euo pipefail
+          npm --prefix services/gemini-web-bridge install --no-audit --no-fund
+          npm --prefix shell-electron install --no-audit --no-fund
+          npm --prefix shell-electron run check
+
+      - name: Build embedded Muse4AI and Happy Desktop apps
+        run: npm --prefix shell-electron run build:embedded
+
+      - name: Build macOS DMG and ZIP (arm64 + x64, unsigned/ad-hoc)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm --prefix shell-electron run build:mac
+
+      - name: Smoke-test packaged macOS app on real Apple Silicon runner
+        run: |
+          set -euo pipefail
+          mkdir -p macos-smoke-report
+          shopt -s nullglob
+          dmg_candidates=(shell-electron/dist/*arm64*.dmg shell-electron/dist/*.dmg)
+          if [ "${#dmg_candidates[@]}" -eq 0 ]; then
+            echo "::error::No .dmg found under shell-electron/dist"
+            exit 1
+          fi
+          dmg_path="${dmg_candidates[0]}"
+          mount_point="/tmp/agenthub-dmg-mount"
+          app_copy="/tmp/agenthub-smoke-app"
+          smoke_home="/tmp/agenthub-smoke-home"
+          rm -rf "$mount_point" "$app_copy" "$smoke_home"
+          mkdir -p "$mount_point" "$app_copy" "$smoke_home"
+
+          cleanup() {
+            if [ -n "${APP_PID:-}" ] && kill -0 "$APP_PID" 2>/dev/null; then
+              kill "$APP_PID" 2>/dev/null || true
+              sleep 2
+              kill -9 "$APP_PID" 2>/dev/null || true
+            fi
+            hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_point"
+          app_bundle="$(find "$mount_point" -maxdepth 1 -name '*.app' -print -quit)"
+          ditto "$app_bundle" "$app_copy/$(basename "$app_bundle")"
+          installed_app="$app_copy/$(basename "$app_bundle")"
+          res_dir="$installed_app/Contents/Resources"
+          app_bin="$installed_app/Contents/MacOS/Gods Workhorse Office"
+
+          test -f "$res_dir/embedded/muse4ai/main/embed.cjs"
+          test -f "$res_dir/embedded/happy/happy-local-server.cjs"
+          test -f "$res_dir/embedded/happy/renderer/happy-zh-cn.js"
+          test -f "$res_dir/hub/server.mjs"
+
+          ELECTRON_RUN_AS_NODE=1 AGENTHUB_HAPPY_SELFTEST=1 \
+            "$app_bin" "$res_dir/embedded/happy/happy-local-server.cjs" \
+            | tee macos-smoke-report/happy-selftest.log
+
+          HOME="$smoke_home" \
+          HAPPY_HOME_DIR="$smoke_home/.happy" \
+          AGENTHUB_HAPPY_SKIP_AUTO_INSTALL=1 \
+            "$app_bin" --no-sandbox \
+            > macos-smoke-report/app-stdout.log 2>&1 &
+          APP_PID=$!
+
+          hub_ready=0
+          for i in $(seq 1 30); do
+            if curl --noproxy '*' -fsS http://127.0.0.1:47880/api/health > macos-smoke-report/api-health.json 2>/dev/null; then
+              hub_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$hub_ready" -ne 1 ]; then
+            echo "::error::Packaged macOS app failed to start Hub on 47880 within 30s."
+            cat macos-smoke-report/app-stdout.log || true
+            exit 1
+          fi
+          cat macos-smoke-report/api-health.json
+          echo ""
+          sleep 3
+          if command -v screencapture >/dev/null 2>&1; then
+            screencapture -x macos-smoke-report/macos-desktop.png 2>/dev/null || true
+          fi
+          if [ -f "$smoke_home/Library/Application Support/Gods Workhorse Office/logs/shell-electron.log" ]; then
+            cp "$smoke_home/Library/Application Support/Gods Workhorse Office/logs/shell-electron.log" macos-smoke-report/shell-electron.log
+          fi
+
+      - name: Upload macOS smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gods-workhorse-office-macos-smoke
+          path: macos-smoke-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload macOS All-in-One artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gods-workhorse-office-allinone-macos
+          path: |
+            shell-electron/dist/*.dmg
+            shell-electron/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-github-release:
+    name: "Publish Dual-Edition GitHub Release (tags only)"
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-lite-windows, release-allinone-windows, release-allinone-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+
+      - name: Create or update GitHub Release with both editions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "God's Workhorse Office ${tag} (Lite + All-in-One)" \
+              --generate-notes
+          fi
+          shopt -s globstar nullglob
+          files=(
+            dist-all/gods-workhorse-office-lite-win-x64/*
+            dist-all/gods-workhorse-office-allinone-win-x64/*
+            dist-all/gods-workhorse-office-allinone-macos/*
+          )
+          gh release upload "$tag" "${files[@]}" --clobber

@@ -3,7 +3,9 @@
 
 原理
 ----
-1. 自动发现 `%LOCALAPPDATA%\\Programs\\happy-desktop\\resources\\app.asar`；
+1. Windows 自动发现 `%LOCALAPPDATA%\\Programs\\happy-desktop\\resources\\app.asar`；
+   macOS 自动发现 `/Applications/Happy.app/Contents/Resources/app.asar` 与
+   `~/Applications/Happy.app/Contents/Resources/app.asar`；
 2. 把本目录的 `happy-zh-cn.js` 作为新文件写入 ASAR 的 `dist/renderer/`；
 3. 在 `dist/renderer/index.html` 的 `</head>` 前注入一条：
 
@@ -21,6 +23,7 @@
     python patch-happy-zh-cn.py --status
     python patch-happy-zh-cn.py --restore
     python patch-happy-zh-cn.py --asar <app.asar 路径>
+    python patch-happy-zh-cn.py --resign   # macOS：打补丁/还原后自动 ad-hoc 重签名
 
 依赖：Python 3.9+、Node.js 18+（仅用于语法校验）。
 """
@@ -32,6 +35,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -170,12 +174,20 @@ def resolve_asar(explicit):
         return path
 
     candidates = []
-    local = os.environ.get("LOCALAPPDATA")
-    if local:
-        candidates.append(Path(local) / "Programs" / "happy-desktop" / "resources" / "app.asar")
-    home = Path(os.environ.get("USERPROFILE") or Path.home())
-    candidates.append(home / "AppData" / "Local" / "Programs" / "happy-desktop" / "resources" / "app.asar")
-    candidates.append(home / "Programs" / "happy-desktop" / "resources" / "app.asar")
+    if sys.platform == "darwin":
+        candidates.append(Path("/Applications/Happy.app/Contents/Resources/app.asar"))
+        candidates.append(Path.home() / "Applications/Happy.app/Contents/Resources/app.asar")
+    else:
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            candidates.append(
+                Path(local) / "Programs" / "happy-desktop" / "resources" / "app.asar"
+            )
+        home = Path(os.environ.get("USERPROFILE") or Path.home())
+        candidates.append(
+            home / "AppData" / "Local" / "Programs" / "happy-desktop" / "resources" / "app.asar"
+        )
+        candidates.append(home / "Programs" / "happy-desktop" / "resources" / "app.asar")
 
     for path in candidates:
         if path.is_file():
@@ -304,29 +316,100 @@ def verify_bytes(new_bytes: bytes, expected_js: str) -> None:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
 
+def electron_binary_candidates(asar: Path) -> list[Path]:
+    """返回可能承载 Electron fuse 的主可执行文件（Windows 或 macOS）。"""
+    contents = asar.parent.parent
+    candidates = []
+
+    macos_dir = contents / "MacOS"
+    if macos_dir.is_dir():
+        candidates.extend(
+            path for path in sorted(macos_dir.iterdir()) if path.is_file()
+        )
+
+    exe = contents / "Happy.exe"
+    if exe.is_file():
+        candidates.append(exe)
+    return candidates
+
+
 def has_electron_asar_integrity_fuse(asar: Path) -> bool:
-    """检测同目录 Happy.exe 是否开启了 Electron EnableEmbeddedAsarIntegrityValidation。"""
-    exe = asar.parent.parent / "Happy.exe"
-    if not exe.is_file():
-        return False
+    """检测 Happy 主可执行文件是否开启 EnableEmbeddedAsarIntegrityValidation。"""
     sentinel = b"dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX"
+    for exe in electron_binary_candidates(asar):
+        try:
+            blob = exe.read_bytes()
+        except OSError:
+            continue
+        idx = blob.find(sentinel)
+        if idx < 0:
+            continue
+        # Sentinel(32) + version(1) + length(1) + fuses[4] = EnableEmbeddedAsarIntegrityValidation
+        fuse_pos = idx + len(sentinel) + 2 + 4
+        if fuse_pos < len(blob) and blob[fuse_pos] == ord("1"):
+            return True
+    return False
+
+
+def find_macos_app_bundle(asar: Path) -> Path | None:
+    """从 Contents/Resources/app.asar 反推所属的 .app 包。"""
     try:
-        blob = exe.read_bytes()
+        probe = asar.resolve()
     except OSError:
-        return False
-    idx = blob.find(sentinel)
-    if idx < 0:
-        return False
-    # Sentinel(32) + version(1) + length(1) + fuses[4] = EnableEmbeddedAsarIntegrityValidation
-    fuse_pos = idx + len(sentinel) + 2 + 4
-    return fuse_pos < len(blob) and blob[fuse_pos] == ord("1")
+        probe = asar
+    for parent in probe.parents:
+        if parent.suffix == ".app":
+            return parent
+    return None
+
+
+def maybe_resign_macos(asar: Path, auto_resign: bool) -> None:
+    """macOS 修改 app.asar 后提示（或执行）ad-hoc 重签名。"""
+    if sys.platform != "darwin":
+        return
+
+    app = find_macos_app_bundle(asar)
+    if app is None:
+        print(
+            "[Gatekeeper] 修改 app.asar 会破坏原签名；如客户端无法启动，请执行：\n"
+            "  codesign --force --deep --sign - <AppPath>"
+        )
+        return
+
+    command = ["codesign", "--force", "--deep", "--sign", "-", str(app)]
+    print(
+        "[Gatekeeper] 修改 app.asar 会破坏原签名；如客户端无法启动，请执行：\n"
+        f"  codesign --force --deep --sign - {shlex.quote(str(app))}"
+    )
+    if not auto_resign:
+        return
+
+    print("[Gatekeeper] 正在执行 ad-hoc 重签名…")
+    try:
+        proc = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        print(f"[Gatekeeper] 无法调用 codesign：{exc}", file=sys.stderr)
+        return
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        print(
+            f"[Gatekeeper] codesign 失败（退出码 {proc.returncode}）：{detail[:2000]}",
+            file=sys.stderr,
+        )
+        return
+    print("[Gatekeeper] 已重新签名完成。")
 
 
 def apply_patch(args) -> int:
     asar = resolve_asar(args.asar)
     if not args.dry_run and has_electron_asar_integrity_fuse(asar):
         raise PatchError(
-            "检测到当前 Happy.exe 开启了 Electron ASAR 完整性校验（EnableEmbeddedAsarIntegrityValidation），"
+            "检测到当前 Happy 可执行文件（Windows: Happy.exe；macOS: Contents/MacOS）"
+            "开启了 Electron ASAR 完整性校验（EnableEmbeddedAsarIntegrityValidation），"
             "直接修改 app.asar 会导致客户端拒绝启动。已安全中止，未修改任何文件。"
         )
     if not SCRIPT_FILE.is_file():
@@ -370,6 +453,7 @@ def apply_patch(args) -> int:
         f"  备份：{backup}\n"
         f"  重启 Happy Desktop 后生效；还原：python {Path(__file__).name} --restore"
     )
+    maybe_resign_macos(asar, args.resign)
     return 0
 
 
@@ -404,15 +488,21 @@ def restore(args) -> int:
         if tmp_path.exists():
             tmp_path.unlink()
     print(f"已还原官方原版：{asar}\n  来源：{backup}")
+    maybe_resign_macos(asar, args.resign)
     return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="为 Happy Desktop 注入简体中文运行时补丁。")
-    parser.add_argument("--asar", help="指定 app.asar 路径（默认 %LOCALAPPDATA% 下自动发现）")
+    parser.add_argument("--asar", help="指定 app.asar 路径（默认自动发现 Windows/macOS 安装目录）")
     parser.add_argument("--restore", action="store_true", help="从 app.asar.orig.bak 还原")
     parser.add_argument("--status", action="store_true", help="查看补丁状态")
     parser.add_argument("--dry-run", action="store_true", help="只校验，不写盘")
+    parser.add_argument(
+        "--resign",
+        action="store_true",
+        help="macOS：打完补丁或还原后自动执行 ad-hoc codesign 重签名",
+    )
     return parser
 
 

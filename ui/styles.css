@@ -1535,6 +1535,20 @@ body.is-shell .launch-all-btn {
 .dock-actions { display: flex; align-items: center; gap: 6px; }
 .dock-actions .btn { height: 28px; padding: 0 10px; font-size: 11.5px; }
 
+/* --------------------------------------------------------------------------
+   Electron integrated shell (body.host-electron)
+   --------------------------------------------------------------------------
+   The Electron shell runs Happy / Muse4AI as built-in modules and Gemini as a
+   built-in browser, so the Windows light shell's "launch / dock" and "re-patch"
+   controls have nothing to do there. Every rule below is scoped to
+   `body.host-electron`; the WebView2 light shell (`shell-win/`) keeps its own
+   docking buttons and wording unchanged. */
+.dock-sub-electron { display: none; }
+body.host-electron .dock-sub-legacy { display: none; }
+body.host-electron .dock-sub-electron { display: inline; }
+body.host-electron .dock-actions [data-dock-action="launch"],
+body.host-electron .dock-actions [data-dock-action="patch"] { display: none; }
+
 .dock-viewport {
   position: relative;
   flex: 1;

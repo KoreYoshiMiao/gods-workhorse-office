@@ -20,6 +20,7 @@ import {
   copyText,
   createApiClient,
   createShellBridge,
+  getShellHost,
   isShellMode,
   openImagePreview,
   openModal,
@@ -83,8 +84,23 @@ const UI_I18N = {
     saveHappy: "保存并热更新",
     dockLaunch: "启动 / 贴合",
     dockReattach: "重新贴合",
+    dockReattachReload: "刷新页面",
+    dockReattachHome: "回到主窗口",
     dockUndock: "独立窗口",
     dockPatch: "重打汉化",
+    dockSubtitles: {
+      happy: { legacy: "本机编码助手", electron: "内置模块 · 本机编码助手" },
+      muse4ai: { legacy: "95% 额度守卫", electron: "内置模块 · 95% 额度守卫" },
+      gemini: { legacy: "复用本机 Chrome 登录态与扩展", electron: "内置浏览器 · 网页直连桥接" }
+    },
+    dockBuiltIn: {
+      running: "内置运行中",
+      loading: "加载中…",
+      detached: "独立窗口",
+      runningDesc: "内置模块已占满主内容区，需要重载时点击「刷新页面」。",
+      loadingDesc: "正在启动内置模块，加载完成后自动铺满主内容区。",
+      detachedDesc: "已弹出独立窗口，点击「回到主窗口」即可嵌回主内容区。"
+    },
     langToggle: "EN"
   },
   en: {
@@ -126,8 +142,26 @@ const UI_I18N = {
     saveHappy: "Save & Hot Reload",
     dockLaunch: "Launch / Dock",
     dockReattach: "Re-attach",
+    dockReattachReload: "Reload Page",
+    dockReattachHome: "Back to Main Window",
     dockUndock: "Pop Out",
     dockPatch: "Apply ZH Patch",
+    dockSubtitles: {
+      happy: { legacy: "Local coding harness", electron: "Built-in Module · Local Coding Harness" },
+      muse4ai: { legacy: "95% quota guard", electron: "Built-in Module · 95% Quota Guard" },
+      gemini: {
+        legacy: "Reuses your active Chrome login & extensions",
+        electron: "Built-in Browser · Direct Web Bridge"
+      }
+    },
+    dockBuiltIn: {
+      running: "Built-in running",
+      loading: "Loading…",
+      detached: "Popped Out",
+      runningDesc: "The built-in module fills the content area; use Reload Page to refresh it.",
+      loadingDesc: "Starting the built-in module; it fills the content area once loaded.",
+      detachedDesc: "Open in its own window. Back to Main Window docks it into the content area again."
+    },
     langToggle: "中"
   }
 };
@@ -266,7 +300,7 @@ function applyLang(lang, persist = true) {
     const sht = document.querySelector(`#rail-nav .nav-tab[data-tab="${tabKey}"] .nav-short`);
     if (sht) sht.textContent = meta.short;
     TABS[tabKey].title = meta.title;
-    TABS[tabKey].eyebrow = meta.eyebrow;
+    TABS[tabKey].eyebrow = dockEyebrow(tabKey, meta.eyebrow);
   }
 
   const activeMeta = TABS[state.activeTab];
@@ -307,10 +341,13 @@ function applyLang(lang, persist = true) {
   const input = document.getElementById("composer-input");
   if (input) input.placeholder = dict.composerPlaceholder;
 
-  document.querySelectorAll('.dock-actions [data-dock-action="launch"]').forEach((b) => { b.textContent = dict.dockLaunch; });
-  document.querySelectorAll('.dock-actions [data-dock-action="reattach"]').forEach((b) => { b.textContent = dict.dockReattach; });
-  document.querySelectorAll('.dock-actions [data-dock-action="undock"]').forEach((b) => { b.textContent = dict.dockUndock; });
-  document.querySelectorAll('.dock-actions [data-dock-action="patch"]').forEach((b) => { b.textContent = dict.dockPatch; });
+  for (const [tabKey, copy] of Object.entries(dict.dockSubtitles || {})) {
+    const legacy = document.querySelector(`[data-dock-sub-legacy="${tabKey}"]`);
+    if (legacy) legacy.textContent = copy.legacy;
+    const electron = document.querySelector(`[data-dock-sub-electron="${tabKey}"]`);
+    if (electron) electron.textContent = copy.electron;
+  }
+  updateDockActionLabels();
 
   const sseEl = document.getElementById("sse-indicator");
   const sseText = document.getElementById("sse-text");
@@ -457,13 +494,89 @@ function scheduleViewportSync() {
   });
 }
 
+/* --------------------------------------------------------------------------
+   Electron integrated shell vs. Windows light shell (WebView2)
+   --------------------------------------------------------------------------
+   The Electron shell runs Happy / Muse4AI as built-in modules and Gemini as a
+   built-in browser. It therefore keeps none of the light shell's "launch and
+   dock an external window" wording or controls; `shell-win/` is untouched. */
+const ELECTRON_EYEBROWS = {
+  zh: {
+    happy: "内置模块 · 本机编码助手",
+    muse4ai: "内置模块 · 95% 额度守卫",
+    gemini: "内置浏览器 · 网页直连桥接"
+  },
+  en: {
+    happy: "Built-in Module · Local Coding Harness",
+    muse4ai: "Built-in Module · 95% Quota Guard",
+    gemini: "Built-in Browser · Direct Web Bridge"
+  }
+};
+
+/** Latest dockStatus per tab, so labels can follow whether a tab is popped out. */
+const dockStates = new Map();
+
+function isElectronHost() {
+  return document.body.classList.contains("host-electron");
+}
+
+/** The tab subtitle: the Electron shell names its built-in module instead. */
+function dockEyebrow(tab, fallback) {
+  if (!isElectronHost()) return fallback;
+  return ELECTRON_EYEBROWS[currentLang]?.[tab] || fallback;
+}
+
+/** "刷新页面" while docked, "回到主窗口" once popped out; light shell unchanged. */
+function dockReattachLabel(tab) {
+  const dict = UI_I18N[currentLang];
+  if (!isElectronHost()) return dict.dockReattach;
+  return dockStates.get(tab)?.detached ? dict.dockReattachHome : dict.dockReattachReload;
+}
+
+function updateDockActionLabels() {
+  const dict = UI_I18N[currentLang];
+  document.querySelectorAll(".dock-actions [data-dock-action]").forEach((btn) => {
+    const action = btn.dataset.dockAction;
+    if (action === "launch") btn.textContent = dict.dockLaunch;
+    else if (action === "reattach") btn.textContent = dockReattachLabel(btn.dataset.dock);
+    else if (action === "undock") btn.textContent = dict.dockUndock;
+    else if (action === "patch") btn.textContent = dict.dockPatch;
+  });
+}
+
 function handleDockStatus(status) {
   const badge = document.getElementById(`dock-status-${status.tab}`);
   const desc = document.getElementById(`dock-desc-${status.tab}`);
+  dockStates.set(status.tab, status);
+  updateDockActionLabels();
   if (!badge) return;
   const msg = String(status.message || "");
   const en = currentLang === "en";
   badge.title = msg;
+
+  // Built-in modules have no window to attach: say what the tab is doing in
+  // this shell's own terms instead of "已贴合 / 待贴合 / 正在检测本机窗口".
+  if (isElectronHost()) {
+    const copy = UI_I18N[currentLang].dockBuiltIn;
+    if (status.detached) {
+      badge.dataset.tone = "muted";
+      badge.textContent = copy.detached;
+      if (desc) desc.textContent = copy.detachedDesc;
+    } else if (status.docked) {
+      badge.dataset.tone = "ok";
+      badge.textContent = copy.running;
+      if (desc) desc.textContent = copy.runningDesc;
+    } else if (/modal/i.test(msg)) {
+      // A modal hides every embedded view for a moment; keep the last real
+      // state instead of flashing "加载中…".
+      return;
+    } else {
+      badge.dataset.tone = "busy";
+      badge.textContent = copy.loading;
+      if (desc) desc.textContent = copy.loadingDesc;
+    }
+    return;
+  }
 
   if (status.docked) {
     badge.dataset.tone = "ok";
@@ -1714,12 +1827,19 @@ function bindEvents() {
         return;
       }
       if (!isShellMode()) {
-        showToast("窗口贴合需在 AgentHubShell.exe 桌面端内运行", "warn");
+        showToast("窗口贴合需通过桌面壳（Windows AgentHubShell.exe / macOS 上帝的牛马办公室.app）运行", "warn");
         return;
       }
       if (action === "launch") shell.launchApp(dock);
-      else if (action === "reattach") shell.reattach(dock);
-      else if (action === "undock") shell.undockCurrent();
+      else if (action === "reattach") {
+        // Electron: a popped-out tab comes home; a docked built-in module
+        // reloads in place (it has no external window to re-attach).
+        if (isElectronHost() && !dockStates.get(dock)?.detached) {
+          shell.browserAction(dock, "reload");
+        } else {
+          shell.reattach(dock);
+        }
+      } else if (action === "undock") shell.undockCurrent();
     });
   });
 
@@ -1886,7 +2006,9 @@ function bindEvents() {
 }
 
 async function init() {
+  const shellHost = getShellHost();
   document.body.classList.toggle("is-shell", isShellMode());
+  document.body.classList.toggle("host-electron", shellHost === "electron");
   shell = createShellBridge({ onDockStatus: handleDockStatus });
   applyTheme(readSavedThemeMode(), false);
   applyRailMode(readSavedRailMode(), false);

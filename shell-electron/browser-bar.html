@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src data:;"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>Browser</title>
+    <link rel="stylesheet" href="browser-bar.css" />
+  </head>
+  <body data-theme="light">
+    <div class="browser-bar" id="browser-bar">
+      <div class="nav-group">
+        <button class="icon-button" type="button" data-action="back" title="Back" aria-label="Back">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3 5.5 8l5 5" /></svg>
+        </button>
+        <button class="icon-button" type="button" data-action="forward" title="Forward" aria-label="Forward">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m5.5 3 5 5-5 5" /></svg>
+        </button>
+        <button class="icon-button" type="button" data-action="reload" title="Reload" aria-label="Reload">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13 7a5 5 0 1 0-1.3 4.4" />
+            <path d="M13 3.5V7H9.5" />
+          </svg>
+        </button>
+      </div>
+
+      <form class="address-form" id="address-form">
+        <span class="security-dot" id="security-dot" aria-hidden="true"></span>
+        <input
+          id="address"
+          class="address"
+          type="text"
+          inputmode="url"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Address"
+          placeholder="https://"
+        />
+        <span class="loading-indicator" id="loading-indicator" aria-hidden="true"></span>
+      </form>
+
+      <div class="nav-group right">
+        <button
+          class="icon-button"
+          type="button"
+          data-action="openExternal"
+          title="Open in system browser"
+          aria-label="Open in system browser"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M9 3h4v4" />
+            <path d="m13 3-6 6" />
+            <path d="M11 9v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h3" />
+          </svg>
+        </button>
+        <button
+          class="icon-button"
+          type="button"
+          data-action="popout"
+          title="Pop out into a separate window"
+          aria-label="Pop out into a separate window"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M6 3h7v7" />
+            <path d="m13 3-6 6" />
+            <rect x="3" y="7" width="6" height="6" rx="1" />
+          </svg>
+        </button>
+      </div>
+    </div>
+    <script src="browser-bar.js"></script>
+  </body>
+</html>

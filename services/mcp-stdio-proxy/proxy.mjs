@@ -2,7 +2,8 @@
 /**
  * Zero-dependency stdio-to-HTTP Streamable MCP proxy.
  * Uses built-in Node.js fetch + readline (Node 20+).
- * Reads auth tokens dynamically from the environment or HKCU\Environment on Windows.
+ * Reads auth tokens dynamically from the environment, HKCU\Environment on Windows,
+ * or the macOS Keychain for MUSE4AI_KEY.
  */
 
 import readline from 'node:readline';
@@ -93,6 +94,20 @@ function resolveTokenFromEnvOrRegistry(envName) {
       }
     } catch {
       // Ignore missing registry key or query error; caller handles an empty token.
+    }
+  }
+
+  if (process.platform === 'darwin' && envName === 'MUSE4AI_KEY') {
+    try {
+      const out = execFileSync(
+        'security',
+        ['find-generic-password', '-s', 'muse4ai', '-a', 'MUSE4AI_KEY', '-w'],
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 4000 }
+      );
+      const token = out.trim();
+      if (token) return token;
+    } catch {
+      // Ignore missing/locked Keychain item or unavailable security CLI.
     }
   }
   return '';

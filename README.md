@@ -7,6 +7,7 @@
     <a href="https://github.com/KoreYoshiMiao/gods-workhorse-office/stargazers"><img src="https://img.shields.io/github/stars/KoreYoshiMiao/gods-workhorse-office?style=flat&color=f59e0b" alt="Stars" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-10b981.svg" alt="License MIT" /></a>
     <img src="https://img.shields.io/badge/Windows-10%2F11_x64-0ea5e9.svg" alt="Windows" />
+    <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-111827.svg" alt="macOS" />
     <img src="https://img.shields.io/badge/Node-%3E%3D22.13-22c55e.svg" alt="Node 22.13+" />
   </p>
   <p><strong>You sit in the God seat, your chosen Lead acts as Overseer, and five AI workhorses stand by — mention one, and only that one gets to work.</strong></p>
@@ -29,7 +30,7 @@
 
 Running **Codex**, **Antigravity**, **DeepSeek Harness (DSH)**, **Gemini Web**, and **Meta Muse** side by side usually turns into five scattered windows, endless copy-pasting, accidental multi-agent broadcast bills, manual save-as clicks for generated images/videos, aggressive web rate limits, and idle browser extensions dropping offline.
 
-**God's Workhorse Office (AgentHub Mesh)** brings all five engines into one cozy, pastel-friendly Windows desktop hub — **assign ANY engine as the Lead (Overseer) at any time with full bidirectional any-to-any dispatch**, enjoy one taskbar icon, an auto-hiding or pinnable mini sidebar, a cute pastel Light default theme (with Starlight Dark mode across the main workbench & Muse4AI), and strict `@mention` routing so unmentioned teammates stay quiet and never burn your tokens.
+**God's Workhorse Office (AgentHub Mesh)** brings all five engines into one cozy, pastel-friendly Windows & macOS desktop hub — **assign ANY engine as the Lead (Overseer) at any time with full bidirectional any-to-any dispatch**, enjoy one taskbar icon, an auto-hiding or pinnable mini sidebar, a cute pastel Light default theme (with Starlight Dark mode across the main workbench & Muse4AI), and strict `@mention` routing so unmentioned teammates stay quiet and never burn your tokens.
 
 | Who You Are | Problems Solved Out of the Box |
 |---|---|
@@ -66,7 +67,10 @@ Running **Codex**, **Antigravity**, **DeepSeek Harness (DSH)**, **Gemini Web**, 
 2. **Multi-Engine Dispatch, Web Quota Unlock & Lossless Media Workflow (`hub/` + `services/` + `templates/`)**
    - **Live Visual Reverse MCP Hub (`v0.1.2`, `POST /mcp`) + Any-to-Any Bidirectional Dispatch**: Beyond clicking `@mention` inside the UI, Hub now exposes a standard **Streamable HTTP MCP endpoint at `http://127.0.0.1:47880/mcp`** (`office_list_rooms`, `office_create_room`, `office_dispatch`, `office_read_room`) plus a zero-dep CLI `scripts/office-dispatch.mjs` (plug-and-play config in [`templates/office-mcp-snippet.json`](./templates/office-mcp-snippet.json)). Whenever **any external lead agent (Antigravity, Codex, DSH, Claude Code, Happy)** opens a task room or dispatches a teammate, every prompt bubble, sender avatar, live mascot state, and reply streams straight into your desktop Command Room in real time!
    - **Unlock Web Quotas + Muse4AI Native Multi-Account Relay**: Turn your existing **Gemini Web** (chat + image) and **Meta Muse** (chat + image + video) web quotas into local MCP tools with zero extra API bills, leveraging **Muse4AI's built-in multi-account switching & proxy pool**.
-   - **Mobile Remote Control via Happy App (Live in v0.1)**: No need to wait for the v1.0 PWA — with `cospan`, `GemBridge`, `gemini_web`, and `muse4ai` wired into Happy's `mcp.toml` (hot-editable in our Plugins Hub), you can pull out the **Happy mobile app (iOS / Android)** anywhere and remotely command all five engines on your home Windows PC.
+   - **Mobile Remote Control via Happy App**: With `cospan`, `GemBridge`, `gemini_web`, and `muse4ai` wired into Happy's `mcp.toml` (hot-editable in our Plugins Hub), you can pull out the **Happy mobile app (iOS / Android)** anywhere and remotely command all five engines on your desktop.
+   - **Two-Layer Anti-Bypass for Port 47880 (Zero Black-Box Dispatches)**:
+     - **Layer 1 (Proactive Rules)**: `scripts/install-office-rules.mjs` (zero-dependency, cross-platform, idempotent, with `--dry-run`, `--check`, `--register-mcp`, and `.bak` backups) writes dispatch rules for Antigravity / Codex / DSH so cross-agent delegation routes through `office_dispatch` MCP or `office-dispatch.mjs` whenever `127.0.0.1:47880` is online.
+     - **Layer 2 (Passive Mirror Watcher)**: `hub/lib/cospan-watcher.mjs` performs lightweight incremental scans of local `cospan` jobs every 3 seconds, skipping Hub-owned and historical jobs while strictly matching bypassed tasks by exact `cwd` to the most recently active room for that project (or auto-creating a dedicated mirror room, never mixing projects).
    - **Lossless Local Media**: Generated high-res images from Gemini Web are saved losslessly to disk and shown inline in the Command Room lightbox, while Muse4AI natively saves high-res generated images and videos directly to your local workspace.
 3. **Muse 95% Free Weekly Quota Circuit-Breaker (`services/muse-quota-guard/`)**
    - Reads local `muse.sqlite` in **read-only** mode without spending extra upstream requests.
@@ -127,22 +131,107 @@ cd ..\..
 powershell -ExecutionPolicy Bypass -File scripts\start-agenthub.ps1
 ```
 
-See [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) for the complete 7-scenario end-to-end verification walkthrough.
+See [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) for the complete Windows 7-scenario end-to-end verification walkthrough.
 
 ---
 
-## Roadmap & v0.2 Preview
+## Two Editions: Lite vs. All-in-One
 
-- **v0.1 (Current)**: Single-window Windows hub, 5 core tabs, strict `@mention` Command Room, 5 animated community mascots, Light/System/Dark themes, `中 / EN` UI switch, tray-aware native docking + Chrome login reuse, Muse 95% circuit-breaker, MV3 keepalive bridge, Happy/Muse4AI zh-CN patches, and pre-push privacy gate.
-- **v0.2 (Coming Next)**:
-  - 🐾 **Overseer-with-Whip & Group-Chat Pet Choreography (`lokicorvus/crosspet`)**: Connect to our live `GET /api/events` SSE stream so your selected Lead acts as a playful whip-toting Overseer interacting directly with dispatched worker mascots in chat and on your desktop (see [docs/ROADMAP-PET.md](./docs/ROADMAP-PET.md)).
-  - 📊 **Agent HUD Quota, Balance & Token-Speed Telemetry**: Embed live 5h/7d/weekly quota rings, balances, token throughput, active session counters, and cooldown timers right inside the workbench.
-  - 💬 **Cartoon Speech-Bubble Onboarding Tour**: Mascot-led comic speech bubbles guiding manual first-time installers through account binding, proxy/routing setup, Chrome extension reload, Muse 95% guard checks, and first `@mention` dispatch.
-  - 🎨 **Full Cross-App Dark Sync & Source-Built Happy Localization**: Unified dark-mode synchronization across all docked hosts (including Happy Desktop) plus clean source-built localization without touching signed official binaries.
-  - 🔄 **Built-in Hub `/mcp` Reverse Endpoint & Inline Video Player**: Out-of-the-box reverse dispatch from external clients into Command Room plus native inline playback for Muse4AI generated videos.
-  - ⚡ **WorkBuddy Credit Pool via DSH & Auto MCP Config Wizard**: Guided low-cost routing template plus one-click secret-free stdio proxy generation for installed AI clients.
-- **v0.3**: macOS support (`launchd` services & native desktop shell).
-- **v1.0**: Mobile PWA from the same web frontend.
+Every release publishes **both editions** in parallel via [`.github/workflows/release-editions.yml`](./.github/workflows/release-editions.yml), sharing the exact same Hub core, two-layer anti-bypass protection, and full localization dictionaries:
+
+| Edition | Platforms | Packaging & Highlights | Best For |
+|---|---|---|---|
+| **1. Lite Edition** | Windows 10/11 x64 (plus cross-platform source scripts) | `<270 KB` native WinForms + WebView2 shell (`AgentHubShell.exe`) + core Hub, UI, services, and patch scripts; borderlessly docks your existing local Happy / Muse4AI / Chrome windows with tiny footprint and instant startup. | Windows power users who already manage local desktop apps and want minimal disk/RAM overhead. |
+| **2. All-in-One Edition** | **macOS (Apple Silicon `arm64` & Intel `x64`)** + **Windows x64** | Unified Electron 45 desktop app (`shell-electron/`): **source-built embedded Muse4AI** (2,386 zh-CN strings + multi-source exit-IP proxy fallback against `ipinfo.io` HTTP 429) + **source-built embedded Happy Desktop** (2,821 zh-CN strings / 99.56% UI coverage + zero-prerequisite official `happy-agent` auto-downloader with live progress UI) + **built-in Gemini Web Chromium browser & bridge** + managed local services. | macOS users, and Windows users who prefer one self-contained installer that works out of the box. |
+
+---
+
+## macOS (Apple Silicon & Intel) & All-in-One Usage
+
+The unified Electron 45 desktop shell (`shell-electron/`) brings the **Command Room, embedded Happy Desktop (full zh-CN & automatic `happy-agent` bootstrap), embedded Muse4AI (full zh-CN & multi-source proxy fallback), and built-in Gemini Chromium browser + bridge** into one native window — no cross-process window docking required. Apple Silicon (`arm64`), Intel (`x86_64`), and Windows share the same source tree.
+
+### 1. Run from source
+
+Requirements: macOS 12+ (or Windows 10/11) and Node.js **22.13+** (Node **24** + `pnpm 10` recommended for building embedded apps). On macOS, [Homebrew](https://brew.sh/) is recommended (`brew install node`); the prefix is `/opt/homebrew` on Apple Silicon and `/usr/local` on Intel.
+
+```bash
+git clone https://github.com/KoreYoshiMiao/gods-workhorse-office.git
+cd gods-workhorse-office
+
+# Installs missing npm dependencies for the Gemini bridge and Muse guard
+bash scripts/start-agenthub.sh
+```
+
+To build and launch the All-in-One Electron 45 shell from source (embedding Muse4AI + Happy Desktop):
+
+```bash
+cd shell-electron
+npm install --no-audit --no-fund
+npm run build:embedded   # builds MIT upstream Muse4AI & Happy Desktop with full zh-CN baked in
+npm run check
+npm start
+```
+
+Run `bash scripts/scan-privacy.sh` (or `scripts/scan-privacy.ps1` on Windows) before pushing to catch local paths, secrets, or build artifacts.
+
+### 2. Automated Dual-Edition Builds & Free Real-Mac Smoke Tests
+
+The repository ships [`.github/workflows/release-editions.yml`](./.github/workflows/release-editions.yml) (plus the standalone macOS trigger [`.github/workflows/release-macos.yml`](./.github/workflows/release-macos.yml)):
+
+- **Manual build**: GitHub → **Actions** → **Release Dual Editions (Lite + All-in-One)** → **Run workflow**;
+- **Tag release**: `git tag v0.1.3 && git push origin v0.1.3` automatically builds and publishes **both editions** on the GitHub Release:
+  - **Lite Edition**: `gods-workhorse-office-lite-win-x64-*.zip` + standalone `<270KB` `AgentHubShell-*.exe`;
+  - **All-in-One Edition**: Windows `x64` (`.exe` NSIS installer + `.zip`) and macOS `arm64` / `x64` (`.dmg` + `.zip`);
+- **Automated Apple Silicon Smoke Test**: On every macOS build, GitHub's `macos-latest` runner mounts the newly built `.dmg`, verifies unpacked embedded Muse4AI/Happy bundles, runs the bundled `happy-local-server.cjs` selftest, launches the packaged `.app`, probes `127.0.0.1:47880/api/health`, and uploads `gods-workhorse-office-macos-smoke` logs & screenshots.
+
+Without an Apple Developer ID, the workflow sets `CSC_IDENTITY_AUTO_DISCOVERY=false` and produces an unsigned / ad-hoc signed build. These open-source installers are **not notarized by Apple**.
+
+### 3. First launch (Gatekeeper)
+
+macOS blocks unnotarized apps on first launch. Choose either path:
+
+```bash
+# Option A: clear the download quarantine flag for this app, then open it
+xattr -cr "/Applications/Gods Workhorse Office.app"
+open "/Applications/Gods Workhorse Office.app"
+```
+
+- **Option B**: In Finder, right-click (or Control-click) the app → **Open** → confirm **Open** in the dialog.
+- If the app name inside the DMG differs, use the actual name in the path.
+- This is only needed once. **Do not** disable Gatekeeper globally or run `spctl --master-disable`.
+
+### 4. Launch at login (LaunchAgents)
+
+Both background services ship a `register-autostart.sh` that installs `com.agenthub.*.plist` under `~/Library/LaunchAgents/` and loads it immediately:
+
+```bash
+# Gemini Web bridge (127.0.0.1:8085 / 8086)
+bash services/gemini-web-bridge/register-autostart.sh
+
+# Muse 95% quota guard (127.0.0.1:47822 → 47821)
+bash services/muse-quota-guard/register-autostart.sh
+
+# Uninstall (append --uninstall)
+bash services/gemini-web-bridge/register-autostart.sh --uninstall
+bash services/muse-quota-guard/register-autostart.sh --uninstall
+```
+
+Logs also live in `~/Library/Logs/AgentHubMesh/`. For the full on-device acceptance checklist, see the macOS section of [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md).
+
+---
+
+## Roadmap
+
+- **v0.1.0 – v0.1.2 (Released)**: Single-window Windows `<270KB` borderless docking shell, strict `@mention` Command Room, 5 animated community mascots, Light/System/Dark themes, `中 / EN` UI switch, Muse 95% circuit-breaker, MV3 keepalive bridge, reverse `/mcp` dispatch hub, and pre-push privacy gate.
+- **v0.1.3 (Current · macOS Adaptation & Dual Editions)**:
+  - 📦 **Dual-Edition Releases**: Keeps the `<270KB` **Lite Edition** intact while introducing the **All-in-One Edition** (Electron 45 for macOS Apple Silicon/Intel & Windows x64), verified on every release with an automated real-Mac smoke test & screenshot report on `macos-latest`.
+  - 🧩 **Source-Built Embedded Apps + Full Localization**: Embeds MIT-licensed **Muse4AI** (2,386 zh-CN strings + 4-source exit-IP proxy fallback against `ipinfo.io` 429) and **Happy Desktop** (2,821 zh-CN strings / 99.56% UI coverage + zero-prerequisite official `happy-agent` auto-installer + auto-skip completed welcome flow), alongside the built-in Gemini Web Chromium browser & bridge.
+  - 🛡️ **Two-Layer Anti-Bypass for Port 47880**: `scripts/install-office-rules.mjs` proactive global rules + `hub/lib/cospan-watcher.mjs` strict `cwd`-scoped passive mirroring (no cross-project bleed).
+- **v0.2 (Next Major Milestone)**:
+  - 🐾 **Overseer-with-Whip & Group-Chat Pet Choreography (`lokicorvus/crosspet`)**: Connect to our live `GET /api/events` SSE stream (see [docs/ROADMAP-PET.md](./docs/ROADMAP-PET.md)).
+  - 📊 **Agent HUD Quota/Balance Telemetry & Inline Video Playback**: Embed live quota rings and token-speed counters inside the workbench, plus inline playback for Muse4AI generated videos.
+  - 💬 **Comic Speech-Bubble Onboarding Tour & Additional CLI/MCP Engines**: Mascot-guided first-run setup, WorkBuddy credit pool templates, and one-click secret-free MCP proxy generation.
+  - 🍎 **macOS Signing/Notarization & Auto-Updates**: Optional Apple Developer ID notarization and seamless cross-platform auto-update delivery.
 
 ---
 

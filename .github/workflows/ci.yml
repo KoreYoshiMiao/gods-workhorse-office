@@ -7,7 +7,7 @@ on:
     branches: [main]
 
 jobs:
-  verify:
+  verify-windows:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -42,3 +42,85 @@ jobs:
       - name: Privacy & leak scan
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/scan-privacy.ps1
+
+  verify-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13"
+
+      - name: Node syntax check backend, services, UI & CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run check
+          node --check ui/app.js
+          node --check ui/panels.js
+          node --check ui/avatars.js
+          node --check ui/markdown.js
+          node --check scripts/office-dispatch.mjs
+
+      - name: Python patch syntax check
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            patches/happy-zh-cn/patch-happy-zh-cn.py \
+            patches/muse4ai-zh-cn/patch-zh-cn.py
+
+      - name: Bash script syntax check
+        shell: bash
+        run: |
+          set -euo pipefail
+          checked=0
+          while IFS= read -r -d '' script; do
+            echo "bash -n $script"
+            bash -n "$script"
+            checked=$((checked + 1))
+          done < <(find . -type f -name '*.sh' \
+            -not -path './.git/*' \
+            -not -path '*/node_modules/*' \
+            -print0)
+          if [ "$checked" -eq 0 ]; then
+            echo "WARNING: no .sh scripts found to check." >&2
+          else
+            echo "Bash syntax OK ($checked scripts)."
+          fi
+
+      - name: Privacy & leak scan (bash parity)
+        shell: bash
+        run: bash scripts/scan-privacy.sh
+
+      - name: Electron shell syntax check
+        shell: bash
+        run: |
+          set -eo pipefail
+          if [ ! -f shell-electron/package.json ]; then
+            echo "shell-electron/package.json not present; skipping Electron syntax check."
+            exit 0
+          fi
+          cd shell-electron
+          shopt -s nullglob
+          candidates=(
+            main.js main.mjs main.cjs
+            preload.js preload.mjs preload.cjs
+            src/main.js src/main.mjs src/main.cjs
+            src/preload.js src/preload.mjs src/preload.cjs
+          )
+          checked=0
+          for file in "${candidates[@]}"; do
+            [ -f "$file" ] || continue
+            echo "node --check shell-electron/$file"
+            node --check "$file"
+            checked=$((checked + 1))
+          done
+          if [ "$checked" -eq 0 ]; then
+            echo "WARNING: shell-electron/package.json exists but no main/preload entry script was found." >&2
+          else
+            echo "Electron shell syntax OK ($checked files)."
+          fi

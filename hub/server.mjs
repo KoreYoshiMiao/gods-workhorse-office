@@ -30,6 +30,7 @@ import {
 } from "./lib/router.mjs";
 import { PluginService } from "./lib/plugins.mjs";
 import { readHappyConfig, updateHappyConfig } from "./lib/happy-config.mjs";
+import { CospanWatcher } from "./lib/cospan-watcher.mjs";
 
 // Ensure Node fetch to 127.0.0.1 services is never hijacked by Clash/system HTTP_PROXY,
 // while preserving proxy variables for child git/cospan processes that access the internet.
@@ -52,9 +53,15 @@ const UI_DIR = path.join(REPO_ROOT, "ui");
 const ASSETS_DIR = path.join(REPO_ROOT, "assets");
 const PICTURES_DIR = path.join(REPO_ROOT, "pictures");
 const ROOMS_FILE = path.join(__dirname, "data", "rooms.json");
-const COSPAN_TIMEOUT_MS = 180_000;
-const GEMINI_TIMEOUT_MS = 620_000;
+const COSPAN_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_COSPAN_TIMEOUT_MS, 1_200_000);
+const GEMINI_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_GEMINI_TIMEOUT_MS, 620_000);
 const MEDIA_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+
+function parsePositiveInt(raw, fallback) {
+  if (raw === undefined || raw === "") return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 function parsePort(raw, fallback) {
   if (raw === undefined || raw === "") return fallback;
@@ -96,6 +103,29 @@ const pluginService = new PluginService({
 
 const activeCounts = new Map();
 const healthCache = { at: 0, value: null, pending: null };
+
+function applyMirrorAgentState(engine, state, summary) {
+  if (!engine) return;
+  // A live Hub dispatch owns the mascot state while it runs. The watcher
+  // resumes the mirror summary when finishEngine() sees no active Hub count.
+  if ((activeCounts.get(engine) || 0) > 0) return;
+  if (state === "working") {
+    eventHub.setAgentState(engine, "working", summary || "cospan 镜像任务运行中");
+    return;
+  }
+  if (!cospanWatcher.hasRunningMirror(engine)) {
+    eventHub.setAgentState(engine, "idle", "");
+  }
+}
+
+// Layer 2 anti-bypass: passively mirror cospan jobs launched outside 47880 into
+// the existing room/SSE protocol. This watcher never executes or mutates jobs.
+const cospanWatcher = new CospanWatcher({
+  roomStore,
+  eventBus: eventHub,
+  fallbackCwd: REPO_ROOT,
+  onAgentState: applyMirrorAgentState,
+});
 
 // ── Engine routing ──────────────────────────────────────────────────────────
 
@@ -197,14 +227,34 @@ async function runCospanEngine(engine, prompt, cwd) {
     };
   }
 
-  const result = await pluginService.runCospan(
-    ["send", "--to", engine, "--wait", "--prompt", prompt],
-    { cwd, timeoutMs: COSPAN_TIMEOUT_MS }
-  );
+  const dispatchToken = cospanWatcher.beginOwnedDispatch({ engine, cwd });
+  let result;
+  try {
+    result = await pluginService.runCospan(
+      ["send", "--to", engine, "--wait", "--prompt", prompt],
+      { cwd, timeoutMs: COSPAN_TIMEOUT_MS }
+    );
+  } finally {
+    cospanWatcher.endOwnedDispatch(dispatchToken);
+  }
   const text = `${result.stdout || ""}${result.stderr || ""}`.trim();
+  const ownedMatch = /\[cospan\]\s+job\s+(\S+)\s+started/i.exec(text);
+  if (ownedMatch) {
+    cospanWatcher.markOwnedJob(ownedMatch[1]);
+  }
 
   if (!result.ok) {
     const detail = text || result.error || `cospan 退出码 ${result.code}`;
+    const startedMatch = /\[cospan\]\s+job\s+(\S+)\s+started/i.exec(detail);
+    if (startedMatch && (result.timedOut || /timed?\s*out/i.test(String(result.error || "")))) {
+      const mins = Math.max(1, Math.round(COSPAN_TIMEOUT_MS / 60_000));
+      return {
+        text: `cospan 任务 @${engine} 已启动并仍在后台运行（${startedMatch[1]}），已超过当前单次等待上限（${mins} 分钟）；请用 \`cospan observe ${startedMatch[1]}\` 或 \`cospan wait ${startedMatch[1]}\` 继续跟进，切勿误判为失败。`,
+        images: [],
+        isError: false,
+        blocked: false,
+      };
+    }
     return {
       text: `cospan 调度 @${engine} 失败：${detail}`,
       images: [],
@@ -419,20 +469,42 @@ async function readMuseQuota() {
 function resolveMuseKey() {
   const fromProcess = process.env.MUSE4AI_KEY;
   if (typeof fromProcess === "string" && fromProcess.trim()) return fromProcess.trim();
-  if (process.platform !== "win32") return null;
-  try {
-    const out = execFileSync("reg.exe", ["query", "HKCU\\Environment", "/v", "MUSE4AI_KEY"], {
-      encoding: "utf8",
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 4000,
-    });
-    const re = /^\s*MUSE4AI_KEY\s+REG_(?:SZ|EXPAND_SZ)\s+(.+)$/im;
-    const match = out.match(re);
-    return match?.[1]?.trim() || null;
-  } catch {
-    return null;
+
+  if (process.platform === "win32") {
+    try {
+      const out = execFileSync("reg.exe", ["query", "HKCU\\Environment", "/v", "MUSE4AI_KEY"], {
+        encoding: "utf8",
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 4000,
+      });
+      const re = /^\s*MUSE4AI_KEY\s+REG_(?:SZ|EXPAND_SZ)\s+(.+)$/im;
+      const match = out.match(re);
+      return match?.[1]?.trim() || null;
+    } catch {
+      return null;
+    }
   }
+
+  if (process.platform === "darwin") {
+    try {
+      const out = execFileSync(
+        "security",
+        ["find-generic-password", "-s", "muse4ai", "-a", "MUSE4AI_KEY", "-w"],
+        {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 4000,
+        }
+      );
+      return out.trim() || null;
+    } catch {
+      // Keychain item absent, locked, or `security` unavailable: fall through to null.
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function parseJsonLoose(text) {
@@ -514,7 +586,10 @@ async function runMuseOps(prompt) {
   const key = resolveMuseKey();
   if (!key) {
     return {
-      text: "未找到 MUSE4AI_KEY（进程环境与 HKCU\\Environment 均为空），已阻止 @小缪 派单。",
+      text:
+        process.platform === "darwin"
+          ? "未找到 MUSE4AI_KEY（进程环境与 macOS 钥匙串均为空），已阻止 @小缪 派单。"
+          : "未找到 MUSE4AI_KEY（进程环境与 HKCU\\Environment 均为空），已阻止 @小缪 派单。",
       images: [],
       isError: true,
       blocked: false,
@@ -626,7 +701,15 @@ function finishEngine(engine, timer, outcome) {
     return;
   }
   if (next === 0) {
-    eventHub.setAgentState(engine, "idle", "");
+    if (cospanWatcher.hasRunningMirror(engine)) {
+      eventHub.setAgentState(
+        engine,
+        "working",
+        cospanWatcher.runningSummary(engine) || "cospan 镜像任务运行中"
+      );
+    } else {
+      eventHub.setAgentState(engine, "idle", "");
+    }
   }
 }
 
@@ -763,6 +846,7 @@ async function buildHealthUncached() {
         agy: Boolean(cospan.engines?.agy),
       },
     },
+    cospanWatcher: cospanWatcher.getStats(),
     processes: {
       happy: Boolean(processes.happy),
       happyAgent: Boolean(processes.happyAgent),
@@ -1480,6 +1564,7 @@ server.listen(HUB_PORT, HUB_HOST, () => {
   console.log(`[hub] SSE: http://${HUB_HOST}:${HUB_PORT}/api/events`);
   void pluginService.getCospanStatus();
   void monitorLiveState();
+  cospanWatcher.start();
 });
 
 const monitorTimer = setInterval(() => {
@@ -1493,6 +1578,7 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`[hub] Received ${signal}, shutting down...`);
   clearInterval(monitorTimer);
+  cospanWatcher.stop();
   eventHub.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

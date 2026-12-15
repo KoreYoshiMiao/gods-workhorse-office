@@ -31,14 +31,23 @@ process.env.NODE_USE_ENV_PROXY = "0";
 const LOOPBACK_HOST = "127.0.0.1";
 const PORT = parsePort(process.env.MUSE_GUARD_PORT, 47822);
 const UPSTREAM_URL = process.env.MUSE_UPSTREAM_URL || "http://127.0.0.1:47821/mcp";
-const MUSE_DB_PATH =
-  process.env.MUSE_DB_PATH ||
-  path.join(
-    process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"),
-    "MuseStudio",
-    "data",
-    "muse.sqlite"
-  );
+function defaultMuseDbPath() {
+  const home = os.homedir();
+  if (process.platform === "win32") {
+    return path.join(
+      process.env.APPDATA || path.join(home, "AppData", "Roaming"),
+      "MuseStudio",
+      "data",
+      "muse.sqlite"
+    );
+  }
+  if (process.platform === "darwin") {
+    return path.join(home, "Library", "Application Support", "MuseStudio", "data", "muse.sqlite");
+  }
+  return path.join(home, ".config", "MuseStudio", "data", "muse.sqlite");
+}
+
+const MUSE_DB_PATH = process.env.MUSE_DB_PATH || defaultMuseDbPath();
 const MAX_WEEKLY_PCT = parseThreshold(process.env.MUSE_GUARD_MAX_WEEKLY_PCT, 95);
 
 const MAX_HTTP_BODY_BYTES = 24 * 1024 * 1024; // Supports base64 image payloads.

@@ -11,6 +11,8 @@ Muse4AI 的渲染层把界面文案放在 `dist/renderer/assets/index-<hash>.js`
 本脚本不会复制、分发任何上游 `index.js` / `app.asar`，而是在本机按需：
 
 1. 自动发现最新版本 `%LOCALAPPDATA%\\Programs\\Muse4AI\\app-*\\resources\\app.asar`；
+   macOS 自动发现 `/Applications/Muse4AI.app/Contents/Resources/app.asar` 与
+   `~/Applications/Muse4AI.app/Contents/Resources/app.asar`；
 2. 在 ASAR 内动态定位 `dist/renderer/assets/index-*.js`，并用「括号 + 字符串状态机」
    精确截取该表达式（不依赖固定字节偏移，版本小升级后依然可用）；
 3. 用 `zh-cn.json` 的 `{ 原文: 中文 }` 覆盖字典值，逐条做 `{var}` 占位符安全校验；
@@ -26,6 +28,7 @@ Muse4AI 的渲染层把界面文案放在 `dist/renderer/assets/index-<hash>.js`
     python patch-zh-cn.py --status        # 查看当前补丁状态
     python patch-zh-cn.py --restore       # 还原官方原版
     python patch-zh-cn.py --asar <app.asar 路径>
+    python patch-zh-cn.py --resign        # macOS：打补丁/还原后自动 ad-hoc 重签名
 
 依赖：Python 3.9+、Node.js（用于语法校验与字典求值）。
 """
@@ -37,6 +40,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -355,6 +359,18 @@ def resolve_asar(explicit: str | None) -> Path:
             raise PatchError(f"--asar 指定的文件不存在：{path}")
         return path
 
+    if sys.platform == "darwin":
+        mac_candidates = [
+            Path("/Applications/Muse4AI.app/Contents/Resources/app.asar"),
+            Path.home() / "Applications/Muse4AI.app/Contents/Resources/app.asar",
+        ]
+        for path in mac_candidates:
+            if path.is_file():
+                return path
+        raise PatchError(
+            "未找到 Muse4AI 的 app.asar。请先安装 Muse4AI，或用 --asar <路径> 指定。"
+        )
+
     local_appdata = os.environ.get("LOCALAPPDATA")
     roots = []
     if local_appdata:
@@ -381,6 +397,59 @@ def resolve_asar(explicit: str | None) -> Path:
 
     found.sort(key=version_key)
     return found[-1]
+
+
+def find_macos_app_bundle(asar: Path) -> Path | None:
+    """从 Contents/Resources/app.asar 反推所属的 .app 包。"""
+    try:
+        probe = asar.resolve()
+    except OSError:
+        probe = asar
+    for parent in probe.parents:
+        if parent.suffix == ".app":
+            return parent
+    return None
+
+
+def maybe_resign_macos(asar: Path, auto_resign: bool) -> None:
+    """macOS 修改 app.asar 后提示（或执行）ad-hoc 重签名。"""
+    if sys.platform != "darwin":
+        return
+
+    app = find_macos_app_bundle(asar)
+    if app is None:
+        print(
+            "[Gatekeeper] 修改 app.asar 会破坏原签名；如客户端无法启动，请执行：\n"
+            "  codesign --force --deep --sign - <AppPath>"
+        )
+        return
+
+    command = ["codesign", "--force", "--deep", "--sign", "-", str(app)]
+    print(
+        "[Gatekeeper] 修改 app.asar 会破坏原签名；如客户端无法启动，请执行：\n"
+        f"  codesign --force --deep --sign - {shlex.quote(str(app))}"
+    )
+    if not auto_resign:
+        return
+
+    print("[Gatekeeper] 正在执行 ad-hoc 重签名…")
+    try:
+        proc = subprocess.run(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError as exc:
+        print(f"[Gatekeeper] 无法调用 codesign：{exc}", file=sys.stderr)
+        return
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", "replace").strip()
+        print(
+            f"[Gatekeeper] codesign 失败（退出码 {proc.returncode}）：{detail[:2000]}",
+            file=sys.stderr,
+        )
+        return
+    print("[Gatekeeper] 已重新签名完成。")
 
 
 def apply_patch(args) -> int:
@@ -527,6 +596,7 @@ def apply_patch(args) -> int:
         f"  条目：{len(header.get('files', {}))} 个顶级节点，数据区 {sum(len(b) for b in blobs):,} 字节\n"
         f"  还原：python {Path(__file__).name} --restore"
     )
+    maybe_resign_macos(asar, args.resign)
     return 0
 
 
@@ -544,6 +614,7 @@ def restore(args) -> int:
         if tmp_path.exists():
             tmp_path.unlink()
     print(f"已还原官方原版：{asar}\n  来源：{backup}")
+    maybe_resign_macos(asar, args.resign)
     return 0
 
 
@@ -567,11 +638,16 @@ def build_parser() -> argparse.ArgumentParser:
         description="为 Muse4AI 注入简体中文词典（可逆、可复现）。",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--asar", help="指定 app.asar 路径（默认自动发现最新版本）")
+    parser.add_argument("--asar", help="指定 app.asar 路径（默认自动发现 Windows/macOS 安装目录）")
     parser.add_argument("--restore", action="store_true", help="从 app.asar.orig.bak 还原官方原版")
     parser.add_argument("--status", action="store_true", help="查看当前补丁状态")
     parser.add_argument("--dry-run", action="store_true", help="只校验，不写盘")
     parser.add_argument("--force", action="store_true", help="忽略占位符校验告警")
+    parser.add_argument(
+        "--resign",
+        action="store_true",
+        help="macOS：打完补丁或还原后自动执行 ad-hoc codesign 重签名",
+    )
     return parser
 
 

@@ -20,7 +20,52 @@ for (const key of [
 }
 process.env.NODE_USE_ENV_PROXY = "0";
 
+import http from "node:http";
+import https from "node:https";
+
 const HUB_BASE = process.env.AGENTHUB_URL || "http://127.0.0.1:47880";
+const DISPATCH_TIMEOUT_MS = Math.max(
+  60_000,
+  Number.parseInt(process.env.AGENTHUB_DISPATCH_TIMEOUT_MS || "660000", 10) || 660_000
+);
+
+function postJson(urlString, bodyObj, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(urlString);
+    const transport = url.protocol === "https:" ? https : http;
+    const raw = Buffer.from(JSON.stringify(bodyObj), "utf8");
+    const req = transport.request(
+      url,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "Content-Length": String(raw.length),
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks = [];
+        res.on("data", (chunk) => chunks.push(chunk));
+        res.on("end", () => {
+          const text = Buffer.concat(chunks).toString("utf8");
+          try {
+            resolve(JSON.parse(text));
+          } catch (err) {
+            reject(new Error(`Invalid JSON from hub (HTTP ${res.statusCode}): ${text.slice(0, 200)}`));
+          }
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error(`Request timed out after ${timeoutMs}ms`));
+    });
+    req.on("error", reject);
+    req.write(raw);
+    req.end();
+  });
+}
 
 function parseArgs(argv) {
   const opts = {
@@ -75,12 +120,7 @@ async function main() {
     },
   };
 
-  const res = await fetch(`${HUB_BASE}/mcp`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(rpcBody),
-  });
-  const payload = await res.json();
+  const payload = await postJson(`${HUB_BASE}/mcp`, rpcBody, DISPATCH_TIMEOUT_MS);
   if (payload?.error) {
     console.error(`[office-dispatch] Error: ${payload.error.message}`);
     process.exit(1);

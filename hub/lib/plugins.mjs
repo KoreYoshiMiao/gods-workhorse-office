@@ -17,6 +17,24 @@ const COSPAN_CACHE_MS = 30_000;
 const PROBE_CACHE_MS = 2500;
 
 const WINDOWS_USER_PATH_RE = /[A-Za-z]:\\Users\\[^\\\s"']+/g;
+const MAC_USER_PATH_RE = /\/Users\/([A-Za-z0-9._-]+)(?=\/)/g;
+// Placeholder account names used in docs/templates: never a real machine user.
+const MAC_USER_PLACEHOLDERS = new Set([
+  "shared",
+  "user",
+  "username",
+  "yourname",
+  "your_name",
+  "example",
+  "demo",
+  "runner",
+]);
+// Files that legitimately contain the detection patterns themselves.
+const PRIVACY_SCANNER_FILES = new Set([
+  "scripts/scan-privacy.sh",
+  "scripts/scan-privacy.ps1",
+  "hub/lib/plugins.mjs",
+]);
 const LEGACY_PATH_RE = /D:\\AgentHub\b/gi;
 const SECRET_ASSIGN_RE =
   /\b(api[_-]?key|access[_-]?token|refresh[_-]?token|secret|password)\b\s*[:=]\s*["'][^"']{12,}["']/gi;
@@ -53,6 +71,221 @@ function firstExisting(candidates) {
   return null;
 }
 
+function pathExists(target) {
+  try {
+    fs.statSync(target);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Like firstExisting, but also accepts directories (e.g. macOS .app bundles). */
+function firstExistingPath(candidates) {
+  for (const candidate of candidates) {
+    if (candidate && pathExists(candidate)) return candidate;
+  }
+  return null;
+}
+
+const IS_WIN32 = process.platform === "win32";
+const IS_DARWIN = process.platform === "darwin";
+
+/** PATH entries with surrounding quotes stripped, order preserved. */
+function envPathDirs() {
+  const dirs = [];
+  for (const rawDir of String(process.env.PATH || "").split(path.delimiter)) {
+    const dir = rawDir.replace(/^"|"$/g, "").trim();
+    if (dir) dirs.push(dir);
+  }
+  return dirs;
+}
+
+/**
+ * Extra CLI install locations that GUI-launched POSIX apps rarely inherit on
+ * PATH: Homebrew (Apple Silicon + Intel) on macOS, and user-level bin dirs.
+ */
+function posixBinDirs() {
+  const dirs = [];
+  if (IS_DARWIN) {
+    dirs.push(
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      path.join(os.homedir(), ".local", "bin"),
+      path.join(os.homedir(), ".npm-global", "bin")
+    );
+  } else {
+    dirs.push(
+      path.join(os.homedir(), ".local", "bin"),
+      path.join(os.homedir(), ".npm-global", "bin")
+    );
+  }
+  return dirs;
+}
+
+function uniqueDirs(dirs) {
+  const seen = new Set();
+  const out = [];
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const key = IS_WIN32 ? dir.toLowerCase() : dir;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(dir);
+  }
+  return out;
+}
+
+function firstExecutableIn(dirs, names) {
+  for (const dir of dirs) {
+    for (const name of names) {
+      const candidate = path.join(dir, name);
+      if (fileExists(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+/**
+ * Normalises `ps` output into lowercase name variants: the full command path,
+ * its basename and, for macOS bundles, the `.app` name. That way a bundle
+ * process such as `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`
+ * is matched by "google chrome", "chrome.app" and the full path alike.
+ */
+function parsePosixProcesses(stdout) {
+  const names = new Set();
+  for (const raw of String(stdout || "").split(/\r?\n/)) {
+    const line = raw.trim().toLowerCase();
+    if (!line) continue;
+    names.add(line);
+    const base = line.split("/").pop();
+    if (base) names.add(base);
+    const bundle = /([^/]+)\.app(?:\/|$)/.exec(line);
+    if (bundle?.[1]) {
+      names.add(bundle[1]);
+      names.add(`${bundle[1]}.app`);
+    }
+  }
+  return names;
+}
+
+function detectProcessSet(names) {
+  const list = [...names];
+  return {
+    happy: list.some(
+      (name) =>
+        name === "happy.exe" || name.startsWith("happy ") || name === "happy" || name === "happy.app"
+    ),
+    happyAgent: list.some(
+      (name) =>
+        name.includes("happy-agent") ||
+        name.includes("happy_agent") ||
+        name.includes("happy agent")
+    ),
+    muse4ai: list.some(
+      (name) => name === "muse4ai.exe" || name.includes("muse4ai") || name === "muse4ai"
+    ),
+    chrome: list.some(
+      (name) =>
+        name === "chrome.exe" ||
+        name === "chrome" ||
+        name === "chrome.app" ||
+        name === "chromium" ||
+        name === "chromium.app" ||
+        name === "google chrome" ||
+        name === "google chrome.app"
+    ),
+  };
+}
+
+function macAppDisplaySuffix(base) {
+  if (IS_WIN32) return `${base}.exe`;
+  if (IS_DARWIN) return `${base}.app`;
+  return base;
+}
+
+function readPlistVersion(plistPath) {
+  try {
+    const text = fs.readFileSync(plistPath, "utf8");
+    const match =
+      /<key>\s*CFBundleShortVersionString\s*<\/key>\s*<string>([^<]+)<\/string>/i.exec(text) ||
+      /<key>\s*CFBundleVersion\s*<\/key>\s*<string>([^<]+)<\/string>/i.exec(text);
+    return match ? match[1].trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Reads `package.json` out of an Electron `app.asar` archive.
+ *
+ * asar layout: [uint32 payload size][uint32 header length][header JSON][file data].
+ * Only the small header is parsed; the package.json entry is then read by its
+ * recorded offset from the data base (8 + header length). Every step is guarded
+ * so a corrupt/absent archive simply yields null.
+ */
+function readAsarPackageVersion(asarPath) {
+  let fd = null;
+  try {
+    const stat = fs.statSync(asarPath);
+    if (!stat.isFile() || stat.size < 16) return null;
+    fd = fs.openSync(asarPath, "r");
+    const sizeBuf = Buffer.alloc(8);
+    if (fs.readSync(fd, sizeBuf, 0, 8, 0) !== 8) return null;
+    const headerSize = sizeBuf.readUInt32LE(4);
+    if (!headerSize || headerSize > 32 * 1024 * 1024 || 8 + headerSize > stat.size) return null;
+    const headerBuf = Buffer.alloc(headerSize);
+    if (fs.readSync(fd, headerBuf, 0, headerSize, 8) !== headerSize) return null;
+    const jsonLen = headerBuf.readUInt32LE(4);
+    if (!jsonLen || jsonLen > headerSize) return null;
+    const header = JSON.parse(headerBuf.subarray(8, 8 + jsonLen).toString("utf8"));
+    const entry = header?.files?.["package.json"];
+    if (!entry) return null;
+    if (entry.unpacked) {
+      const unpacked = readJsonFile(`${asarPath}.unpacked${path.sep}package.json`);
+      return typeof unpacked?.version === "string" ? unpacked.version : null;
+    }
+    const offset = Number(entry.offset);
+    const size = Number(entry.size);
+    if (!Number.isFinite(offset) || !Number.isFinite(size) || size <= 0 || size > 1024 * 1024) {
+      return null;
+    }
+    const start = 8 + headerSize + offset;
+    if (start + size > stat.size) return null;
+    const buf = Buffer.alloc(size);
+    if (fs.readSync(fd, buf, 0, size, start) !== size) return null;
+    const pkg = JSON.parse(buf.toString("utf8"));
+    return typeof pkg?.version === "string" ? pkg.version : null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+/** Best-effort version for a macOS `.app` bundle (plist → app.asar → package.json). */
+function macBundleVersion(appPath) {
+  if (!appPath) return null;
+  const plist = readPlistVersion(path.join(appPath, "Contents", "Info.plist"));
+  if (plist) return plist;
+  const asar = readAsarPackageVersion(
+    path.join(appPath, "Contents", "Resources", "app.asar")
+  );
+  if (asar) return asar;
+  const inner = readJsonFile(
+    path.join(appPath, "Contents", "Resources", "app", "package.json")
+  );
+  if (inner?.version) return inner.version;
+  const topLevel = readJsonFile(path.join(appPath, "Contents", "Resources", "package.json"));
+  return topLevel?.version ?? null;
+}
+
 export function locateCospan() {
   const envBin = process.env.COSPAN_BIN;
   if (envBin) {
@@ -69,21 +302,19 @@ export function locateCospan() {
     process.platform === "win32"
       ? ["cospan.cmd", "cospan.exe", "cospan"]
       : ["cospan"];
-  for (const rawDir of String(process.env.PATH || "").split(path.delimiter)) {
-    const dir = rawDir.replace(/^"|"$/g, "").trim();
-    if (!dir) continue;
-    for (const name of names) {
-      const candidate = path.join(dir, name);
-      if (fileExists(candidate)) {
-        return {
-          available: true,
-          kind: "bin",
-          command: candidate,
-          args: [],
-          display: candidate,
-        };
-      }
-    }
+  let found = firstExecutableIn(envPathDirs(), names);
+  if (!found && !IS_WIN32) {
+    // GUI-launched macOS/Linux apps often miss Homebrew / user-level bin dirs.
+    found = firstExecutableIn(uniqueDirs(posixBinDirs()), names);
+  }
+  if (found) {
+    return {
+      available: true,
+      kind: "bin",
+      command: found,
+      args: [],
+      display: found,
+    };
   }
 
   const homeEntry = path.join(os.homedir(), ".cospan", "repo", "bin", "cospan.mjs");
@@ -105,15 +336,9 @@ export function locateGemBridge() {
     process.platform === "win32"
       ? ["gembridge.cmd", "gembridge.exe", "gembridge"]
       : ["gembridge"];
-  for (const rawDir of String(process.env.PATH || "").split(path.delimiter)) {
-    const dir = rawDir.replace(/^"|"$/g, "").trim();
-    if (!dir) continue;
-    for (const name of names) {
-      const candidate = path.join(dir, name);
-      if (fileExists(candidate)) {
-        return { available: true, command: candidate };
-      }
-    }
+  const found = firstExecutableIn(envPathDirs(), names);
+  if (found) {
+    return { available: true, command: found };
   }
   if (process.platform === "win32") {
     const extra = [
@@ -124,6 +349,11 @@ export function locateGemBridge() {
       if (candidate && fileExists(candidate)) {
         return { available: true, command: candidate };
       }
+    }
+  } else {
+    const fallback = firstExecutableIn(uniqueDirs(posixBinDirs()), ["gembridge"]);
+    if (fallback) {
+      return { available: true, command: fallback };
     }
   }
   return { available: false, command: null };
@@ -216,6 +446,7 @@ function parseTasklist(stdout) {
 
 function sanitizeMatch(kind, match) {
   if (kind === "Windows user path") return "<redacted Windows user path>";
+  if (kind === "macOS user path") return "<redacted macOS user path>";
   if (kind === "Legacy AgentHub path") return "D:\\AgentHub";
   if (kind === "Bearer token") return "Bearer ***";
   return match.replace(/["'][^"']*["']/g, '"***"');
@@ -329,6 +560,15 @@ export class PluginService {
         timeoutMs: 8000,
       });
       names = parseTasklist(result.stdout);
+    } else if (IS_DARWIN) {
+      // macOS exposes full executable paths via `ps -ax -o comm=`, which lets us
+      // match .app bundles (Happy.app, Google Chrome.app, …) as well as CLIs.
+      let result = await runFile("ps", ["-ax", "-o", "comm="], { timeoutMs: 5000 });
+      if (!result.ok || !String(result.stdout || "").trim()) {
+        // Some hardened shells reject BSD-style flags; `-A` is the POSIX alias.
+        result = await runFile("ps", ["-A", "-o", "comm="], { timeoutMs: 5000 });
+      }
+      names = parsePosixProcesses(result.stdout);
     } else {
       const result = await runFile("ps", ["-eo", "comm"], { timeoutMs: 5000 });
       for (const line of String(result.stdout || "").split(/\r?\n/)) {
@@ -337,26 +577,27 @@ export class PluginService {
       }
     }
 
-    const value = {
-      happy: [...names].some(
-        (name) => name === "happy.exe" || name.startsWith("happy ") || name === "happy"
-      ),
-      happyAgent: [...names].some(
-        (name) =>
-          name.includes("happy-agent") ||
-          name.includes("happy_agent") ||
-          name.includes("happy agent")
-      ),
-      muse4ai: [...names].some(
-        (name) => name === "muse4ai.exe" || name.includes("muse4ai") || name === "muse4ai"
-      ),
-      chrome: [...names].some((name) => name === "chrome.exe" || name === "chrome"),
-    };
+    const value = detectProcessSet(names);
     this.processCache = { at: Date.now(), value };
     return value;
   }
 
   installedAppPaths() {
+    if (IS_DARWIN) {
+      // App bundles are directories, so probe with pathExists rather than
+      // requiring a file. System-wide installs win over per-user ones.
+      const home = os.homedir();
+      return {
+        happy: firstExistingPath([
+          path.join("/Applications", "Happy.app"),
+          path.join(home, "Applications", "Happy.app"),
+        ]),
+        muse4ai: firstExistingPath([
+          path.join("/Applications", "Muse4AI.app"),
+          path.join(home, "Applications", "Muse4AI.app"),
+        ]),
+      };
+    }
     const local = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
     const programFiles = process.env.ProgramFiles || "C:\\Program Files";
     return {
@@ -586,7 +827,7 @@ export class PluginService {
         id: "happy-desktop",
         name: "Happy 桌面端",
         category: "Desktop App",
-        description: "原版 Happy.exe，支持 happy.toml / mcp.toml 热配置与中文补丁。",
+        description: `原版 ${macAppDisplaySuffix("Happy")}，支持 happy.toml / mcp.toml 热配置与中文补丁。`,
         installed: Boolean(apps.happy || processList.happy),
         running: Boolean(processList.happy || processList.happyAgent),
         statusText: processList.happy || processList.happyAgent ? "运行中" : "未检测到运行实例",
@@ -602,7 +843,7 @@ export class PluginService {
         id: "muse4ai",
         name: "Muse4AI 桌面端",
         category: "Desktop App",
-        description: "原版 Muse4AI.exe，经 47822 额度守卫访问 47821 上游 MCP。",
+        description: `原版 ${macAppDisplaySuffix("Muse4AI")}，经 47822 额度守卫访问 47821 上游 MCP。`,
         installed: Boolean(apps.muse4ai || processList.muse4ai),
         running: Boolean(processList.muse4ai || museUp),
         statusText: processList.muse4ai || museUp ? "运行中" : "未检测到运行实例",
@@ -751,7 +992,7 @@ export class PluginService {
 
   async stopByPort(port) {
     if (process.platform !== "win32") {
-      return { ok: false, output: "", error: "自动停止目前仅支持 Windows" };
+      return this.stopByPortPosix(port);
     }
     const netstat = await runFile("netstat.exe", ["-ano", "-p", "tcp"], {
       timeoutMs: 10_000,
@@ -800,16 +1041,90 @@ export class PluginService {
     return { ok: true, output: `已停止端口 ${port} 上的 node 进程`, error: null };
   }
 
+  /**
+   * POSIX (macOS/Linux) counterpart of the netstat/taskkill flow: lsof finds the
+   * listening PID, `ps -p … -o comm=` must confirm it is node before any signal
+   * is sent, so unrelated services are never killed.
+   */
+  async stopByPortPosix(port) {
+    const lsof = await runFile(
+      "lsof",
+      ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-t"],
+      { timeoutMs: 10_000 }
+    );
+    const pids = new Set(
+      String(lsof.stdout || "")
+        .split(/\s+/)
+        .map((token) => token.trim())
+        .filter((token) => /^\d+$/.test(token))
+    );
+    if (pids.size === 0) {
+      if (!lsof.ok && /ENOENT|not found|no such file/i.test(`${lsof.error || ""} ${lsof.stderr || ""}`)) {
+        return { ok: false, output: "", error: "未找到 lsof 命令，无法定位监听进程" };
+      }
+      // lsof exits non-zero when nothing matches the filter.
+      return { ok: true, output: `端口 ${port} 当前未监听`, error: null };
+    }
+
+    for (const pid of pids) {
+      const probe = await runFile("ps", ["-p", pid, "-o", "comm="], { timeoutMs: 5000 });
+      const command = String(probe.stdout || "").trim();
+      const image = command.split("/").pop().toLowerCase();
+      if (!/^node(?:js)?(?:\.exe)?$/.test(image)) {
+        return {
+          ok: false,
+          output: "",
+          error: `端口 ${port} 由非 node 进程占用（${image || "unknown"}，PID ${pid}），已拒绝停止`,
+        };
+      }
+    }
+
+    for (const pid of pids) {
+      const term = await runFile("kill", ["-TERM", pid], { timeoutMs: 5000 });
+      if (!term.ok) {
+        return { ok: false, output: term.stdout || "", error: term.error || `kill -TERM ${pid} 失败` };
+      }
+    }
+    await sleep(600);
+    for (const pid of pids) {
+      const alive = await runFile("ps", ["-p", pid, "-o", "pid="], { timeoutMs: 5000 });
+      if (!alive.ok || !String(alive.stdout || "").trim()) continue;
+      const force = await runFile("kill", ["-KILL", pid], { timeoutMs: 5000 });
+      if (!force.ok) {
+        return { ok: false, output: force.stdout || "", error: force.error || `kill -KILL ${pid} 失败` };
+      }
+    }
+    await sleep(350);
+    return { ok: true, output: `已停止端口 ${port} 上的 node 进程`, error: null };
+  }
+
   async autostart(id) {
     const paths = this.pathsFor(id);
     const taskName =
       id === "gemini-web-bridge" ? "AgentHub-GeminiWeb-Bridge" : "AgentHub-Muse-Quota-Guard";
+    if (IS_DARWIN) {
+      // register-autostart.sh installs ~/Library/LaunchAgents/<label>.plist;
+      // the LaunchAgent label is passed as the first positional argument.
+      const shellScript = path.join(paths.dir, "register-autostart.sh");
+      if (!fileExists(shellScript)) {
+        return { ok: false, output: "", error: "找不到 register-autostart.sh" };
+      }
+      const result = await runFile("/bin/bash", [shellScript, taskName], {
+        cwd: paths.dir,
+        timeoutMs: 30_000,
+      });
+      return {
+        ok: result.ok,
+        output: `${result.stdout || ""}${result.stderr || ""}`.trim(),
+        error: result.ok ? null : result.error || "注册 LaunchAgent 失败",
+      };
+    }
+    if (!IS_WIN32) {
+      return { ok: false, output: "", error: "开机自启注册目前仅支持 Windows 与 macOS" };
+    }
     const script = path.join(paths.dir, "register-autostart.ps1");
     if (!fileExists(script)) {
       return { ok: false, output: "", error: "找不到 register-autostart.ps1" };
-    }
-    if (process.platform !== "win32") {
-      return { ok: false, output: "", error: "开机自启注册目前仅支持 Windows" };
     }
     const result = await runFile(
       "powershell.exe",
@@ -1013,6 +1328,14 @@ export class PluginService {
       "coverage",
       "data",
     ]);
+    // Repo-relative build output (macOS/Electron shell) that is never source.
+    const skipRelDirs = [
+      "shell-electron/dist",
+      "shell-electron/out",
+      "shell-electron/release",
+      "shell-electron/.cache",
+      "shell-electron/embedded",
+    ];
     const skipExt = new Set([
       ".png",
       ".ico",
@@ -1024,6 +1347,7 @@ export class PluginService {
       ".dll",
       ".zip",
       ".msi",
+      ".dmg",
       ".asar",
       ".sqlite",
       ".woff",
@@ -1031,6 +1355,22 @@ export class PluginService {
       ".ttf",
       ".otf",
     ]);
+    const rules = [
+      { kind: "Windows user path", re: WINDOWS_USER_PATH_RE, accept: () => true },
+      { kind: "Legacy AgentHub path", re: LEGACY_PATH_RE, accept: () => true },
+      { kind: "Secret-like assignment", re: SECRET_ASSIGN_RE, accept: () => true },
+      { kind: "Bearer token", re: BEARER_RE, accept: () => true },
+      {
+        kind: "macOS user path",
+        re: MAC_USER_PATH_RE,
+        accept: (match, relPath) => {
+          // The scanners themselves and this module must carry the pattern.
+          if (PRIVACY_SCANNER_FILES.has(relPath)) return false;
+          const account = String(match[1] || "").toLowerCase();
+          return Boolean(account) && !MAC_USER_PLACEHOLDERS.has(account);
+        },
+      },
+    ];
     const findings = [];
     let scanned = 0;
 
@@ -1046,8 +1386,13 @@ export class PluginService {
         if (findings.length >= 100) return;
         if (entry.name === ".git" || entry.name === "node_modules") continue;
         const full = path.join(dir, entry.name);
+        const relPath = path.relative(this.repoRoot, full).split(path.sep).join("/");
+        const relKey = relPath.toLowerCase();
         if (entry.isDirectory()) {
           if (skipDirs.has(entry.name)) continue;
+          if (skipRelDirs.some((prefix) => relKey === prefix || relKey.startsWith(`${prefix}/`))) {
+            continue;
+          }
           walk(full);
           continue;
         }
@@ -1056,7 +1401,7 @@ export class PluginService {
         if (skipExt.has(ext)) continue;
         if (/\.(bak|bak-.*|log|orig)$/i.test(entry.name)) {
           findings.push({
-            file: path.relative(this.repoRoot, full),
+            file: relPath,
             line: 0,
             kind: "Forbidden backup/log file",
             sample: entry.name,
@@ -1080,21 +1425,23 @@ export class PluginService {
         const lines = text.split(/\r?\n/);
         for (let i = 0; i < lines.length; i++) {
           const line = lines[i];
-          for (const [kind, re] of [
-            ["Windows user path", WINDOWS_USER_PATH_RE],
-            ["Legacy AgentHub path", LEGACY_PATH_RE],
-            ["Secret-like assignment", SECRET_ASSIGN_RE],
-            ["Bearer token", BEARER_RE],
-          ]) {
-            re.lastIndex = 0;
-            const match = re.exec(line);
-            if (!match) continue;
-            findings.push({
-              file: path.relative(this.repoRoot, full),
-              line: i + 1,
-              kind,
-              sample: sanitizeMatch(kind, match[0]),
-            });
+          for (const rule of rules) {
+            rule.re.lastIndex = 0;
+            let match;
+            // Keep scanning the same line so a placeholder match does not mask
+            // a real path later on it.
+            while ((match = rule.re.exec(line)) !== null) {
+              if (rule.accept(match, relKey)) {
+                findings.push({
+                  file: relPath,
+                  line: i + 1,
+                  kind: rule.kind,
+                  sample: sanitizeMatch(rule.kind, match[0]),
+                });
+                break;
+              }
+              if (match[0] === "") rule.re.lastIndex += 1;
+            }
             if (findings.length >= 100) break;
           }
           if (findings.length >= 100) break;
@@ -1628,7 +1975,11 @@ export class PluginService {
               ? this.installedAppPaths().happy
               : this.installedAppPaths().muse4ai;
           if (!app) return { ok: false, output: "", error: "未检测到应用安装路径" };
-          const child = spawn(app, [], { detached: true, windowsHide: false, stdio: "ignore" });
+          // A macOS .app is a directory: hand it to LaunchServices via `open`.
+          const child = IS_DARWIN
+            ? spawn("open", [app], { detached: true, windowsHide: false, stdio: "ignore" })
+            : spawn(app, [], { detached: true, windowsHide: false, stdio: "ignore" });
+          child.on("error", () => {});
           child.unref();
           return { ok: true, output: `已启动 ${app}`, error: null };
         }

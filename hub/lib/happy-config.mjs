@@ -273,10 +273,47 @@ function setTomlKey(text, section, key, value) {
 function sanitizeShownPath(value, homeDir) {
   let text = String(value || "");
   if (!text) return text;
-  const escapedHome = homeDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  text = text.replace(new RegExp(escapedHome, "gi"), "~");
+  if (homeDir) {
+    const escapedHome = homeDir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    text = text.replace(new RegExp(escapedHome, "gi"), "~");
+  }
   text = text.replace(/[A-Za-z]:\\Users\\[^\\]+/g, "~");
+  text = text.replace(/\/(?:Users|home)\/[^\\/]+/g, "~");
   return text;
+}
+
+function happyConfigDirCandidates(homeDir) {
+  const legacy = path.join(homeDir, "happy", "config");
+  const dotHappy = path.join(homeDir, ".happy", "config");
+  const dotHappyRoot = path.join(homeDir, ".happy");
+  const macAppSupport = path.join(
+    homeDir,
+    "Library",
+    "Application Support",
+    "Happy",
+    "config"
+  );
+  const macAppSupportRoot = path.join(homeDir, "Library", "Application Support", "Happy");
+  // Keep the historical Windows path first; on macOS prefer Happy's native
+  // dot-directory and fall back to Application Support. Both `<root>/config`
+  // and the root itself are probed so upgrades that relocate the files still work.
+  if (process.platform === "darwin") {
+    return [dotHappy, dotHappyRoot, macAppSupport, macAppSupportRoot, legacy];
+  }
+  return [legacy, dotHappy, dotHappyRoot, macAppSupport, macAppSupportRoot];
+}
+
+function resolveHappyConfigDir(homeDir) {
+  const candidates = happyConfigDirCandidates(homeDir);
+  for (const dir of candidates) {
+    if (
+      fs.existsSync(path.join(dir, "happy.toml")) ||
+      fs.existsSync(path.join(dir, "mcp.toml"))
+    ) {
+      return dir;
+    }
+  }
+  return candidates[0];
 }
 
 function sanitizeUrl(raw) {
@@ -306,7 +343,7 @@ function readTextIfExists(filePath) {
 }
 
 export function readHappyConfig({ homeDir = os.homedir() } = {}) {
-  const configDir = path.join(homeDir, "happy", "config");
+  const configDir = resolveHappyConfigDir(homeDir);
   const happyPath = path.join(configDir, "happy.toml");
   const mcpPath = path.join(configDir, "mcp.toml");
   const happyText = readTextIfExists(happyPath) ?? "";
@@ -342,8 +379,8 @@ export function readHappyConfig({ homeDir = os.homedir() } = {}) {
     show_usage: typeof settings.show_usage === "boolean" ? settings.show_usage : null,
     mcpServers,
     files: {
-      happyToml: "~/happy/config/happy.toml",
-      mcpToml: "~/happy/config/mcp.toml",
+      happyToml: sanitizeShownPath(happyPath, homeDir).replace(/\\/g, "/"),
+      mcpToml: sanitizeShownPath(mcpPath, homeDir).replace(/\\/g, "/"),
       happyExists: happyText.length > 0,
       mcpExists: mcpText.length > 0,
     },
@@ -425,7 +462,7 @@ export function updateHappyConfig(patch = {}, { homeDir = os.homedir() } = {}) {
     throw configError("没有可更新的配置项");
   }
 
-  const configDir = path.join(homeDir, "happy", "config");
+  const configDir = resolveHappyConfigDir(homeDir);
   fs.mkdirSync(configDir, { recursive: true });
   const happyPath = path.join(configDir, "happy.toml");
   const mcpPath = path.join(configDir, "mcp.toml");

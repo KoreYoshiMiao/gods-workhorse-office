@@ -28,10 +28,15 @@ $excludedDirSegments = @(
     "pictures",
     "shell-win\bin",
     "shell-win\packages",
+    "shell-electron\dist",
+    "shell-electron\out",
+    "shell-electron\release",
+    "shell-electron\.cache",
+    "shell-electron\embedded",
     "hub\data"
 )
 
-$forbiddenExtensions = @(".log", ".asar", ".sqlite", ".sqlite3", ".db", ".zip", ".exe", ".msi", ".pyc")
+$forbiddenExtensions = @(".log", ".asar", ".sqlite", ".sqlite3", ".db", ".zip", ".exe", ".msi", ".pyc", ".dmg")
 $forbiddenNameRegex = '\.bak($|[-_.])'
 
 $binarySkipExtensions = @(
@@ -48,9 +53,21 @@ $rules = @(
         Pattern = '(?i)\b[A-Z]:\\Users\\([A-Za-z0-9._<>\{\}-]+)'
         Check   = {
             param($m, $rel, $line)
-            if ($rel -eq "scripts/scan-privacy.ps1" -or $rel -eq "hub/lib/plugins.mjs") { return $false }
+            if ($rel -eq "scripts/scan-privacy.ps1" -or $rel -eq "scripts/scan-privacy.sh" -or $rel -eq "hub/lib/plugins.mjs") { return $false }
             $userSeg = $m.Groups[1].Value.ToLowerInvariant()
             if ($placeholderUsers -contains $userSeg) { return $false }
+            if ($userSeg.StartsWith("<") -or $userSeg.StartsWith("{")) { return $false }
+            return $true
+        }
+    },
+    @{
+        Name    = "Hardcoded macOS user path"
+        Pattern = '/Users/([A-Za-z0-9._<>\{\}-]+)'
+        Check   = {
+            param($m, $rel, $line)
+            if ($rel -eq "scripts/scan-privacy.ps1" -or $rel -eq "scripts/scan-privacy.sh" -or $rel -eq "hub/lib/plugins.mjs") { return $false }
+            $userSeg = $m.Groups[1].Value.ToLowerInvariant()
+            if ($placeholderUsers -contains $userSeg -or $userSeg -eq "shared" -or $userSeg -eq "runner") { return $false }
             if ($userSeg.StartsWith("<") -or $userSeg.StartsWith("{")) { return $false }
             return $true
         }

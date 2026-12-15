@@ -96,7 +96,7 @@ export function closeModal() {
   const modal = document.getElementById("modal");
   if (!modal) return;
   modal.hidden = true;
-  window.chrome?.webview?.postMessage?.({ type: "setModalVisible", visible: false });
+  postShellMessage({ type: "setModalVisible", visible: false });
   document.getElementById("modal-body").innerHTML = "";
   document.getElementById("modal-actions").innerHTML = "";
 }
@@ -132,7 +132,7 @@ export function openModal({ title = "提示", bodyHtml = "", actions = [] } = {}
   }
 
   modal.hidden = false;
-  window.chrome?.webview?.postMessage?.({ type: "setModalVisible", visible: true });
+  postShellMessage({ type: "setModalVisible", visible: true });
   const focusable = bodyEl.querySelector("input, textarea, select") || actionsEl.querySelector("button");
   focusable?.focus();
 }
@@ -683,11 +683,33 @@ export function showPrivacyModal(result) {
 }
 
 /* --------------------------------------------------------------------------
-   WebView2 Shell Bridge
+   Desktop Shell Bridge (WebView2 / Electron)
    -------------------------------------------------------------------------- */
+export function getShellHost() {
+  if (window.agenthubShell?.postMessage) return "electron";
+  if (window.chrome?.webview?.postMessage) return "webview2";
+  return "browser";
+}
+
+function postShellMessage(payload) {
+  try {
+    if (window.agenthubShell?.postMessage) {
+      window.agenthubShell.postMessage(payload);
+      return true;
+    }
+    if (window.chrome?.webview?.postMessage) {
+      window.chrome.webview.postMessage(payload);
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function isShellMode() {
   const params = new URLSearchParams(window.location.search);
-  return Boolean(window.chrome?.webview) || params.get("shell") === "1";
+  return getShellHost() !== "browser" || params.get("shell") === "1";
 }
 
 export function getViewportRect(tab) {
@@ -706,35 +728,32 @@ export function getViewportRect(tab) {
 }
 
 export function createShellBridge({ onDockStatus }) {
-  const webview = window.chrome?.webview;
-
   function post(payload) {
-    if (!webview?.postMessage) return false;
-    try {
-      webview.postMessage(payload);
-      return true;
-    } catch {
-      return false;
+    return postShellMessage(payload);
+  }
+
+  function handleMessage(raw) {
+    let data = raw;
+    if (typeof data === "string") {
+      try {
+        data = JSON.parse(data);
+      } catch {
+        return;
+      }
+    }
+    if (data?.type === "dockStatus") {
+      onDockStatus?.(data);
     }
   }
 
-  if (webview?.addEventListener) {
-    webview.addEventListener("message", (event) => {
-      let data = event?.data;
-      if (typeof data === "string") {
-        try {
-          data = JSON.parse(data);
-        } catch {
-          return;
-        }
-      }
-      if (data?.type === "dockStatus") {
-        onDockStatus?.(data);
-      }
-    });
-  }
+  window.agenthubShell?.onMessage?.(handleMessage);
+  window.chrome?.webview?.addEventListener?.("message", (event) => handleMessage(event?.data));
 
   return {
+    host: getShellHost(),
+    platform:
+      window.agenthubShell?.platform ||
+      (navigator.platform?.toLowerCase().includes("mac") ? "darwin" : "win32"),
     post,
     switchTab(tab) {
       return post({ type: "switchTab", tab, viewport: getViewportRect(tab) });
@@ -766,6 +785,9 @@ export function createShellBridge({ onDockStatus }) {
     },
     setLang(lang) {
       return post({ type: "setLang", lang });
+    },
+    browserAction(tab, action, extra = {}) {
+      return post({ type: "browserAction", tab, action, ...extra });
     }
   };
 }

@@ -1,0 +1,170 @@
+:root {
+  color-scheme: light dark;
+  --bar-bg: #f4f6fa;
+  --bar-border: #dfe3ec;
+  --bar-text: #202431;
+  --bar-dim: #6a7182;
+  --field-bg: #ffffff;
+  --field-border: #d8deea;
+  --hover-bg: rgba(25, 35, 55, 0.08);
+  --active-bg: rgba(25, 35, 55, 0.13);
+  --ok: #3f9a69;
+}
+
+body[data-theme="dark"] {
+  --bar-bg: #171b25;
+  --bar-border: #2b3242;
+  --bar-text: #e7ebf5;
+  --bar-dim: #98a2b8;
+  --field-bg: #0f131b;
+  --field-border: #313a4c;
+  --hover-bg: rgba(255, 255, 255, 0.08);
+  --active-bg: rgba(255, 255, 255, 0.14);
+  --ok: #64c58c;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 38px;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bar-bg);
+  color: var(--bar-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.browser-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--bar-border);
+  background: var(--bar-bg);
+  -webkit-app-region: drag;
+}
+
+.nav-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  -webkit-app-region: no-drag;
+}
+
+.nav-group.right {
+  gap: 3px;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bar-dim);
+  cursor: default;
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--hover-bg);
+  color: var(--bar-text);
+}
+
+.icon-button:active:not(:disabled) {
+  background: var(--active-bg);
+}
+
+.icon-button:disabled {
+  opacity: 0.32;
+}
+
+.icon-button svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.address-form {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 80px;
+  height: 26px;
+  flex: 1;
+  padding: 0 9px;
+  border: 1px solid var(--field-border);
+  border-radius: 7px;
+  background: var(--field-bg);
+  -webkit-app-region: no-drag;
+}
+
+.address-form:focus-within {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--field-border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ok) 16%, transparent);
+}
+
+.security-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--ok);
+  opacity: 0.9;
+}
+
+.security-dot[data-secure="false"] {
+  background: var(--bar-dim);
+  opacity: 0.5;
+}
+
+.address {
+  min-width: 0;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--bar-text);
+  font: 12px/24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  user-select: text;
+}
+
+.address::placeholder {
+  color: var(--bar-dim);
+}
+
+.loading-indicator {
+  display: none;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1.5px solid color-mix(in srgb, var(--bar-dim) 35%, transparent);
+  border-top-color: var(--bar-text);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+body.is-loading .loading-indicator {
+  display: block;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

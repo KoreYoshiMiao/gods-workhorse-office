@@ -1,0 +1,243 @@
+name: Release macOS
+
+# Manual macOS-only All-in-One build & Apple Silicon smoke test.
+# Tag releases (`v*`) run the full Dual-Edition pipeline in release-editions.yml.
+
+on:
+  workflow_dispatch:
+
+# Artifact upload only needs read access. If you enable the optional GitHub
+# Release step at the end of the job, change this to `contents: write`.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-macos-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build-macos:
+    name: Build macOS DMG and ZIP
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      CI: "true"
+      NODE_OPTIONS: "--max-old-space-size=4096"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: "10"
+
+      - name: Privacy and leak scan (POSIX parity)
+        run: bash scripts/scan-privacy.sh
+
+      - name: Verify Electron shell source
+        run: |
+          set -euo pipefail
+          if [ ! -f shell-electron/package.json ]; then
+            echo "::error::shell-electron/package.json is missing. The macOS installers are built from the unified Electron shell."
+            exit 1
+          fi
+          main_entry="$(node -p "require('./shell-electron/package.json').main || ''")"
+          if [ -z "$main_entry" ] || [ ! -f "shell-electron/$main_entry" ]; then
+            echo "::error::Electron shell main entry is missing: shell-electron/${main_entry:-<unset>}"
+            exit 1
+          fi
+
+      - name: Install Gemini bridge dependencies
+        run: |
+          set -euo pipefail
+          cd services/gemini-web-bridge
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Install Electron shell dependencies
+        run: |
+          set -euo pipefail
+          cd shell-electron
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Check Electron shell
+        run: npm --prefix shell-electron run check
+
+      - name: Build embedded Muse4AI and Happy Desktop apps
+        run: npm --prefix shell-electron run build:embedded
+
+      # Open-source builds have no Apple Developer ID by default. Keep
+      # electron-builder from searching the keychain for a signing identity;
+      # maintainers who inject a Developer ID certificate can remove this env
+      # (or set it to "true") to produce a notarizable signed build.
+      - name: Build macOS DMG and ZIP (unsigned or ad-hoc)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm --prefix shell-electron run build:mac
+
+      - name: Verify macOS artifacts
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          artifacts=(shell-electron/dist/*.dmg shell-electron/dist/*.zip)
+          if [ "${#artifacts[@]}" -eq 0 ]; then
+            echo "::error::No .dmg or .zip was produced under shell-electron/dist."
+            find shell-electron/dist -type f 2>/dev/null | head -n 50 || true
+            exit 1
+          fi
+          printf 'Built artifact: %s\n' "${artifacts[@]}"
+
+      - name: Smoke-test packaged macOS app on real Apple Silicon runner
+        run: |
+          set -euo pipefail
+          mkdir -p macos-smoke-report
+          shopt -s nullglob
+          dmg_candidates=(shell-electron/dist/*arm64*.dmg shell-electron/dist/*.dmg)
+          if [ "${#dmg_candidates[@]}" -eq 0 ]; then
+            echo "::error::No .dmg candidate found for macOS smoke test."
+            exit 1
+          fi
+          dmg_path="${dmg_candidates[0]}"
+          mount_point="/tmp/agenthub-dmg-mount"
+          app_copy="/tmp/agenthub-smoke-app"
+          smoke_home="/tmp/agenthub-smoke-home"
+          rm -rf "$mount_point" "$app_copy" "$smoke_home"
+          mkdir -p "$mount_point" "$app_copy" "$smoke_home"
+
+          cleanup() {
+            if [ -n "${APP_PID:-}" ] && kill -0 "$APP_PID" 2>/dev/null; then
+              kill "$APP_PID" 2>/dev/null || true
+              sleep 2
+              kill -9 "$APP_PID" 2>/dev/null || true
+            fi
+            hdiutil detach "$mount_point" -force >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          echo "[smoke] Mounting $dmg_path"
+          hdiutil attach "$dmg_path" -nobrowse -readonly -mountpoint "$mount_point"
+          app_bundle="$(find "$mount_point" -maxdepth 1 -name '*.app' -print -quit)"
+          if [ -z "$app_bundle" ]; then
+            echo "::error::No .app bundle inside mounted DMG $dmg_path"
+            exit 1
+          fi
+          ditto "$app_bundle" "$app_copy/$(basename "$app_bundle")"
+          installed_app="$app_copy/$(basename "$app_bundle")"
+          res_dir="$installed_app/Contents/Resources"
+          app_bin="$installed_app/Contents/MacOS/Gods Workhorse Office"
+
+          echo "[smoke] Checking unpacked embedded resources under $res_dir"
+          test -f "$res_dir/embedded/muse4ai/main/embed.cjs"
+          test -f "$res_dir/embedded/muse4ai/renderer/index.html"
+          test -f "$res_dir/embedded/happy/happy-local-server.cjs"
+          test -f "$res_dir/embedded/happy/renderer/index.html"
+          test -f "$res_dir/embedded/happy/renderer/happy-zh-cn.js"
+          test -f "$res_dir/hub/server.mjs"
+
+          echo "[smoke] Running bundled Happy local server + installer selftest via app binary"
+          ELECTRON_RUN_AS_NODE=1 AGENTHUB_HAPPY_SELFTEST=1 \
+            "$app_bin" "$res_dir/embedded/happy/happy-local-server.cjs" \
+            | tee macos-smoke-report/happy-selftest.log
+
+          echo "[smoke] Launching packaged macOS app in isolated HOME"
+          HOME="$smoke_home" \
+          HAPPY_HOME_DIR="$smoke_home/.happy" \
+          AGENTHUB_HAPPY_SKIP_AUTO_INSTALL=1 \
+            "$app_bin" --no-sandbox \
+            > macos-smoke-report/app-stdout.log 2>&1 &
+          APP_PID=$!
+
+          hub_ready=0
+          for i in $(seq 1 30); do
+            if curl --noproxy '*' -fsS http://127.0.0.1:47880/api/health > macos-smoke-report/api-health.json 2>/dev/null; then
+              hub_ready=1
+              break
+            fi
+            sleep 1
+          done
+
+          if [ "$hub_ready" -ne 1 ]; then
+            echo "::error::Packaged macOS app did not bring up Hub on 127.0.0.1:47880 within 30s."
+            cat macos-smoke-report/app-stdout.log || true
+            exit 1
+          fi
+
+          echo "[smoke] Hub health OK:"
+          cat macos-smoke-report/api-health.json
+          echo ""
+
+          curl --noproxy '*' -fsS http://127.0.0.1:47880/ -o macos-smoke-report/ui-index.html
+          grep -q "AgentHub" macos-smoke-report/ui-index.html || grep -q "牛马" macos-smoke-report/ui-index.html
+
+          # Best-effort screenshot capture when WindowServer is active on runner
+          sleep 3
+          if command -v screencapture >/dev/null 2>&1; then
+            screencapture -x macos-smoke-report/macos-desktop.png 2>/dev/null || echo "[smoke] screencapture skipped (headless runner)"
+          fi
+
+          if [ -f "$smoke_home/Library/Application Support/Gods Workhorse Office/logs/shell-electron.log" ]; then
+            cp "$smoke_home/Library/Application Support/Gods Workhorse Office/logs/shell-electron.log" macos-smoke-report/shell-electron.log
+          fi
+          echo "[smoke] macOS packaged smoke test PASSED."
+
+      - name: Upload macOS smoke test report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agenthub-mesh-macos-smoke-${{ github.ref_name }}
+          path: macos-smoke-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload macOS installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: agenthub-mesh-macos-${{ github.ref_name }}
+          path: |
+            shell-electron/dist/*.dmg
+            shell-electron/dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      # ------------------------------------------------------------------
+      # Optional: attach the installers to a GitHub Release (tag pushes only).
+      #
+      # 1. Change the workflow-level permission above to `contents: write`.
+      # 2. Uncomment the step below. It creates the release if it does not
+      #    exist yet, then uploads (and replaces) the DMG/ZIP assets.
+      # 3. Keep signing/notarization secrets out of the repository; inject
+      #    them through GitHub Actions secrets only.
+      #
+      # - name: Attach installers to GitHub Release
+      #   if: startsWith(github.ref, 'refs/tags/v')
+      #   env:
+      #     GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      #   run: |
+      #     set -euo pipefail
+      #     tag="${GITHUB_REF_NAME}"
+      #     if ! gh release view "$tag" >/dev/null 2>&1; then
+      #       gh release create "$tag" --title "$tag" --generate-notes
+      #     fi
+      #     gh release upload "$tag" \
+      #       shell-electron/dist/*.dmg \
+      #       shell-electron/dist/*.zip \
+      #       --clobber
+      # ------------------------------------------------------------------
