@@ -275,6 +275,11 @@ jobs:
           fi
           cat macos-smoke-report/api-health.json
           echo ""
+          echo "[smoke] Verifying Gemini Web bridge (8086) & Muse Quota Guard (47822)..."
+          curl --noproxy '*' -fsS http://127.0.0.1:8086/health | tee macos-smoke-report/gemini-health.json
+          echo ""
+          curl --noproxy '*' -sS http://127.0.0.1:47822/health | tee macos-smoke-report/muse-guard-health.json
+          echo ""
           sleep 3
           if command -v screencapture >/dev/null 2>&1; then
             screencapture -x macos-smoke-report/macos-desktop.png 2>/dev/null || true
@@ -319,8 +324,10 @@ jobs:
         run: |
           set -euo pipefail
           tag="${GITHUB_REF_NAME}"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
+          repo="${GITHUB_REPOSITORY}"
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" \
+              --repo "$repo" \
               --title "God's Workhorse Office ${tag} (Lite + All-in-One)" \
               --generate-notes
           fi
@@ -330,4 +337,4 @@ jobs:
             dist-all/gods-workhorse-office-allinone-win-x64/*
             dist-all/gods-workhorse-office-allinone-macos/*
           )
-          gh release upload "$tag" "${files[@]}" --clobber
+          gh release upload "$tag" "${files[@]}" --repo "$repo" --clobber

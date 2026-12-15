@@ -8,7 +8,17 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "ws" || specifier.startsWith("ws/")) {
     if (!resolvedUrls.has(specifier)) {
       try {
-        resolvedUrls.set(specifier, pathToFileURL(require.resolve(specifier)).href);
+        const target =
+          specifier === "ws"
+            ? (() => {
+                try {
+                  return require.resolve("ws/wrapper.mjs");
+                } catch {
+                  return require.resolve("ws");
+                }
+              })()
+            : require.resolve(specifier);
+        resolvedUrls.set(specifier, pathToFileURL(target).href);
       } catch {
         return nextResolve(specifier, context);
       }

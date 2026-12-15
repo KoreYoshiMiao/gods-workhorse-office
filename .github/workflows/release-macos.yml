@@ -200,6 +200,8 @@ jobs:
 
           curl --noproxy '*' -fsS http://127.0.0.1:47880/ -o macos-smoke-report/ui-index.html
           grep -q "AgentHub" macos-smoke-report/ui-index.html || grep -q "牛马" macos-smoke-report/ui-index.html
+          curl --noproxy '*' -fsS http://127.0.0.1:8086/health | tee macos-smoke-report/gemini-health.json
+          echo ""
 
           # Best-effort screenshot capture when WindowServer is active on runner
           sleep 3

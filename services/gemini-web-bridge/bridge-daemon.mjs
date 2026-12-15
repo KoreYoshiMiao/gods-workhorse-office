@@ -12,7 +12,10 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { WebSocketServer, WebSocket } from "ws";
+import wsPkg from "ws";
+
+const WebSocket = wsPkg.WebSocket || wsPkg;
+const WebSocketServer = wsPkg.WebSocketServer || wsPkg.Server;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
