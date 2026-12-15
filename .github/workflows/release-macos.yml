@@ -22,7 +22,7 @@ defaults:
 jobs:
   build-macos:
     name: Build macOS DMG and ZIP
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     env:
       CI: "true"
@@ -105,12 +105,26 @@ jobs:
           fi
           printf 'Built artifact: %s\n' "${artifacts[@]}"
 
-      - name: Smoke-test packaged macOS app on real Apple Silicon runner
+      - name: Smoke-test packaged macOS app on real macOS runner
         run: |
           set -euo pipefail
           mkdir -p macos-smoke-report
           shopt -s nullglob
-          dmg_candidates=(shell-electron/dist/*arm64*.dmg shell-electron/dist/*.dmg)
+          runner_arch="$(uname -m)"
+          if [ "$runner_arch" = "arm64" ]; then
+            dmg_candidates=(shell-electron/dist/*arm64*.dmg shell-electron/dist/*.dmg)
+          else
+            dmg_candidates=()
+            for f in shell-electron/dist/*.dmg; do
+              case "$f" in
+                *arm64*) ;;
+                *) dmg_candidates+=("$f") ;;
+              esac
+            done
+            if [ "${#dmg_candidates[@]}" -eq 0 ]; then
+              dmg_candidates=(shell-electron/dist/*.dmg)
+            fi
+          fi
           if [ "${#dmg_candidates[@]}" -eq 0 ]; then
             echo "::error::No .dmg candidate found for macOS smoke test."
             exit 1

@@ -155,7 +155,7 @@ jobs:
 
   release-allinone-macos:
     name: "All-in-One Edition (macOS arm64 + x64 + Real Mac Smoke)"
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 60
     defaults:
       run:
@@ -195,17 +195,32 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
         run: npm --prefix shell-electron run build:mac
 
-      - name: Smoke-test packaged macOS app on real Apple Silicon runner
+      - name: Smoke-test packaged macOS app on real macOS runner
         run: |
           set -euo pipefail
           mkdir -p macos-smoke-report
           shopt -s nullglob
-          dmg_candidates=(shell-electron/dist/*arm64*.dmg shell-electron/dist/*.dmg)
+          runner_arch="$(uname -m)"
+          if [ "$runner_arch" = "arm64" ]; then
+            dmg_candidates=(shell-electron/dist/*arm64*.dmg shell-electron/dist/*.dmg)
+          else
+            dmg_candidates=()
+            for f in shell-electron/dist/*.dmg; do
+              case "$f" in
+                *arm64*) ;;
+                *) dmg_candidates+=("$f") ;;
+              esac
+            done
+            if [ "${#dmg_candidates[@]}" -eq 0 ]; then
+              dmg_candidates=(shell-electron/dist/*.dmg)
+            fi
+          fi
           if [ "${#dmg_candidates[@]}" -eq 0 ]; then
             echo "::error::No .dmg found under shell-electron/dist"
             exit 1
           fi
           dmg_path="${dmg_candidates[0]}"
+          echo "[smoke] Runner arch=$runner_arch, mounting $dmg_path"
           mount_point="/tmp/agenthub-dmg-mount"
           app_copy="/tmp/agenthub-smoke-app"
           smoke_home="/tmp/agenthub-smoke-home"
