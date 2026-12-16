@@ -146,6 +146,31 @@ Every release publishes **both editions** in parallel via [`.github/workflows/re
 
 ---
 
+## 📥 Download & 🗑️ Uninstall Guide
+
+> All desktop packages are under **Assets** on the GitHub **[Releases](https://github.com/KoreYoshiMiao/gods-workhorse-office/releases/latest)** page. The `Packages` sidebar section on GitHub is only for Docker/npm developer registries, so it is expected to be empty.
+
+### 📥 Which package should I download? (`v0.1.3`)
+
+| Your setup | Recommended download |
+|---|---|
+| Most Windows users (out-of-the-box) | `Gods.Workhorse.Office.Setup.0.1.3.exe` (~150 MB installer) |
+| Windows, no install (portable) | `Gods.Workhorse.Office-0.1.3-win.zip` (extract & run `Gods Workhorse Office.exe`) |
+| Apple Silicon Mac (M1 / M2 / M3 / M4) | `Gods.Workhorse.Office-0.1.3-arm64.dmg` (~154 MB, recommended) or `arm64-mac.zip` |
+| Intel Mac | `Gods.Workhorse.Office-0.1.3.dmg` (~158 MB, recommended) or `-mac.zip` |
+| Windows Lite Edition (full portable pack) | `gods-workhorse-office-lite-win-x64-v0.1.3.zip` (~10.6 MB) |
+| Windows Lite shell only (existing local repo) | `AgentHubShell-v0.1.3.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
+
+- **First-launch tip**: When switching to the **Happy** tab in the All-in-One app for the first time on a fresh machine, it automatically downloads and SHA-256 verifies the official `happy-agent` from `slopus/happy-agent`. Wait for the progress bar to finish.
+
+### 🗑️ Uninstall
+
+- **Windows All-in-One**: Quit the app completely (including the tray icon), then uninstall **Gods Workhorse Office** from **Settings → Apps → Installed apps** (or delete the extracted folder for the portable `.zip`). For optional full cleanup, delete `%APPDATA%\Gods Workhorse Office`. Do **not** delete `%APPDATA%\MuseStudio` or `%USERPROFILE%\.happy` if you also use standalone Muse4AI or Happy (shared data directories).
+- **macOS All-in-One**: Quit with `⌘Q` and move `/Applications/Gods Workhorse Office.app` to the Trash. If you registered LaunchAgents manually, unload and delete `~/Library/LaunchAgents/com.agenthub.gemini-bridge.plist` and `com.agenthub.muse-guard.plist`. If you ran `scripts/install-office-rules.mjs`, remove `~/.gemini/config/rules/agenthub-office-dispatch.md` and the `agenthub-office-dispatch` block from `~/.codex/AGENTS.md` / `~/.dsh/AGENTS.md`. Optional full cleanup: `rm -rf "$HOME/Library/Application Support/Gods Workhorse Office" "$HOME/Library/Logs/AgentHubMesh"`. Keep `~/Library/Application Support/MuseStudio` and `~/.happy` if you still use those apps.
+- **Windows Lite Edition / Source**: Close `AgentHubShell.exe` and background Node processes; unregister scheduled tasks if added (`Unregister-ScheduledTask -TaskName "AgentHub-GeminiWeb-Bridge"` and `"AgentHub-Muse-Quota-Guard"`), remove optional `agenthub-office-dispatch` rule blocks / `agenthub-office` MCP entry, revert any standalone Chinese patches via the plugin panel if desired, then delete the Lite/repo folder (including `profiles\shell-webview2` and `hub\data`).
+
+---
+
 ## macOS (Apple Silicon & Intel) & All-in-One Usage
 
 The unified Electron 45 desktop shell (`shell-electron/`) brings the **Command Room, embedded Happy Desktop (full zh-CN & automatic `happy-agent` bootstrap), embedded Muse4AI (full zh-CN & multi-source proxy fallback), and built-in Gemini Chromium browser + bridge** into one native window — no cross-process window docking required. Apple Silicon (`arm64`), Intel (`x86_64`), and Windows share the same source tree.

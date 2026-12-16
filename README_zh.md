@@ -171,6 +171,55 @@ Windows 完整 7 步端到端测试流程详见 [docs/TESTING_GUIDE.md](./docs/T
 
 ---
 
+## 📥 下载指引与 🗑️ 卸载指引
+
+> 桌面端安装包均在 GitHub **[Releases（发行版）](https://github.com/KoreYoshiMiao/gods-workhorse-office/releases/latest)** 页面下方的 **Assets** 列表中下载；仓库主页右侧栏的 `Packages / 软件包` 仅用于 Docker、npm 等开发者源，留空属正常情况。
+
+### 📥 怎么选安装包（以 `v0.1.3` 为例）
+
+| 你的情况 | 推荐下载 |
+|---|---|
+| 大多数 Windows 用户，想开箱即用 | `Gods.Workhorse.Office.Setup.0.1.3.exe`（标准安装版，约 150 MB） |
+| Windows 用户，不想安装，解压就跑 | `Gods.Workhorse.Office-0.1.3-win.zip`（便携版，解压后双击 `Gods Workhorse Office.exe`） |
+| Apple Silicon Mac（M1 / M2 / M3 / M4） | `Gods.Workhorse.Office-0.1.3-arm64.dmg`（推荐，约 154 MB）或 `arm64-mac.zip` |
+| Intel 芯片 Mac | `Gods.Workhorse.Office-0.1.3.dmg`（推荐，约 158 MB）或 `-mac.zip` |
+| 已有本机工具，追求极致轻量的 Windows 极客 | `gods-workhorse-office-lite-win-x64-v0.1.3.zip`（轻量便携包，约 10.6 MB） |
+| 已有本地仓库，只想更新轻量外壳 | `AgentHubShell-v0.1.3.exe`（`<270 KB`，覆盖 `shell-win\bin\AgentHubShell.exe`） |
+
+- **首次启动小贴士**：集合体版首次切换到 **Happy** 标签时，如果本机未安装 `happy-agent`，应用会自动从官方发布（`slopus/happy-agent`）下载并做 SHA-256 校验，等进度条走完即可进入简体中文界面。
+
+### 🗑️ 卸载指引
+
+下面每种版本都分两步：先卸程序本身；本地缓存、日志和登录态默认保留，只有想彻底清理时才删。
+
+- **Windows 集合体版（All-in-One）**：
+  1. 彻底退出应用（含托盘图标）。
+  2. 安装版（`.exe`）在「设置 → 应用 → 已安装的应用」中卸载 **Gods Workhorse Office**；便携版（`.zip`）直接删除解压目录。
+  3. 可选彻底清理缓存与日志（准备重装或保留登录态则跳过）：删除 `%APPDATA%\Gods Workhorse Office`。
+  4. ⚠️ 如果你同时在用独立版 Muse4AI 或 Happy，**不要**误删 `%APPDATA%\MuseStudio` 与 `%USERPROFILE%\.happy`（共享数据目录）。
+- **macOS 集合体版（All-in-One）**：
+  1. `⌘Q` 完全退出应用，将 `/Applications/Gods Workhorse Office.app` 拖入废纸篓。
+  2. 若曾手动启用开机自启（LaunchAgents），执行：
+     ```bash
+     launchctl unload ~/Library/LaunchAgents/com.agenthub.gemini-bridge.plist 2>/dev/null
+     launchctl unload ~/Library/LaunchAgents/com.agenthub.muse-guard.plist 2>/dev/null
+     rm -f ~/Library/LaunchAgents/com.agenthub.gemini-bridge.plist ~/Library/LaunchAgents/com.agenthub.muse-guard.plist
+     ```
+  3. 若曾运行 `scripts/install-office-rules.mjs`，按需删除 `~/.gemini/config/rules/agenthub-office-dispatch.md` 及 `~/.codex/AGENTS.md` / `~/.dsh/AGENTS.md` 中 `agenthub-office-dispatch` 区块。
+  4. 可选彻底清理数据与日志：`rm -rf "$HOME/Library/Application Support/Gods Workhorse Office" "$HOME/Library/Logs/AgentHubMesh"`。
+  5. ⚠️ `~/Library/Application Support/MuseStudio` 与 `~/.happy` 为共享数据目录，仅在确认彻底不用时手动清理。
+- **Windows 轻量包版（Lite Edition） / 源码部署**：
+  1. 关闭运行中的 `AgentHubShell.exe` 及后台 Node 进程。
+  2. 若曾注册开机自启计划任务，在 PowerShell 中运行：
+     ```powershell
+     Unregister-ScheduledTask -TaskName "AgentHub-GeminiWeb-Bridge" -Confirm:$false -ErrorAction SilentlyContinue
+     Unregister-ScheduledTask -TaskName "AgentHub-Muse-Quota-Guard" -Confirm:$false -ErrorAction SilentlyContinue
+     ```
+  3. 若曾运行 `scripts/install-office-rules.mjs`，按需删除 `%USERPROFILE%\.gemini\config\rules\agenthub-office-dispatch.md`，并移除 `%USERPROFILE%\.codex\AGENTS.md` / `%USERPROFILE%\.dsh\AGENTS.md` 中 `<!-- agenthub-office-dispatch:start -->` 至 `<!-- agenthub-office-dispatch:end -->` 区块（若用了 `--register-mcp`，一并从 `%USERPROFILE%\.gemini\antigravity\mcp_config.json` 移除 `agenthub-office`）。
+  4. 若曾给独立版 Muse4AI / Happy 打过中文补丁，可在删目录前通过「插件与部署库」一键还原；最后直接删除轻量包 / 仓库目录（含内部 `profiles\shell-webview2` 与 `hub\data`）。
+
+---
+
 ## macOS（Apple Silicon & Intel）与一体化集合版使用
 
 一体化桌面壳（`shell-electron/`）在同一个原生窗口内提供 **总指挥室 + 内置 Happy Desktop（全量中文 & 自动安装 `happy-agent`）+ 内置 Muse4AI（全量中文 & 多源代理兜底）+ 内置 Gemini Chromium 浏览器与桥接**，无需跨进程窗口贴合。Apple Silicon（`arm64`）、Intel（`x86_64`）与 Windows 共用同一套源码。
