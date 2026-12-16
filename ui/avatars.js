@@ -150,9 +150,9 @@ function poseFile(engine, state, variant) {
     if (state === "thinking") return "thinking.webp";
     if (state === "working") return "writing.webp";
     if (state === "blocked") return "oops.webp";
-    return variant === "full" ? "idle.gif" : "avatar.webp";
+    return variant === "full" ? "idle.webp" : "avatar.webp";
   }
-  return "idle.gif";
+  return variant === "full" ? "idle.webp" : "avatar.webp";
 }
 
 function buildTitle(engine, state) {

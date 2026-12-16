@@ -984,8 +984,12 @@ function renderTimeline() {
       const disp = engineDisplay(engine, currentLang);
       return (
         `<button class="hero-card" type="button" data-hero-alias="${escapeAttr(disp.alias)}" ` +
+        `data-hero-engine="${escapeAttr(engine.id)}" ` +
         `style="--engine-color:${engine.color};">` +
-        renderAvatar(engine.id, { size: 82, variant: "full", state: liveStateOf(engine.id) }) +
+        `<span class="hero-lamp" aria-hidden="true"></span>` +
+        `<span class="hero-stage-wrap">` +
+        renderAvatar(engine.id, { size: 128, variant: "full", state: liveStateOf(engine.id) }) +
+        `</span>` +
         `<strong>${escapeHtml(disp.name)}</strong>` +
         `<span>${escapeHtml(disp.role)}</span>` +
         `</button>`
@@ -1008,6 +1012,17 @@ function renderTimeline() {
 
     container.querySelectorAll(".avatar").forEach((av) => av.setAttribute("data-live-avatar", "1"));
     container.querySelectorAll("[data-hero-alias]").forEach((btn) => {
+      const eng = getEngine(btn.dataset.heroEngine);
+      const img = btn.querySelector(".avatar img");
+      if (eng && img) {
+        const stillSrc = `${eng.dir}/idle.webp`;
+        const liveSrc = `${eng.dir}/idle.gif`;
+        img.src = stillSrc;
+        btn.addEventListener("mouseenter", () => { img.src = liveSrc; });
+        btn.addEventListener("mouseleave", () => { img.src = stillSrc; });
+        btn.addEventListener("focus", () => { img.src = liveSrc; });
+        btn.addEventListener("blur", () => { img.src = stillSrc; });
+      }
       btn.addEventListener("click", () => insertMentionAlias(btn.dataset.heroAlias));
     });
     return;

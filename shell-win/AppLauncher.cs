@@ -117,6 +117,7 @@ namespace AgentHubShell
 
                 string isolatedArgs = "--user-data-dir=" + QuoteArgument(profileDirectory)
                     + " --app=https://gemini.google.com/app"
+                    + " --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding"
                     + " --no-first-run --no-default-browser-check";
                 return StartProcess(
                     chromeExecutable,
@@ -133,7 +134,9 @@ namespace AgentHubShell
                 profileArg = "--profile-directory=" + QuoteArgument(customProfile.Trim()) + " ";
             }
 
-            string arguments = profileArg + "--app=https://gemini.google.com/app --new-window";
+            string arguments = profileArg
+                + "--app=https://gemini.google.com/app --new-window "
+                + "--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding";
             return StartProcess(
                 chromeExecutable,
                 arguments,

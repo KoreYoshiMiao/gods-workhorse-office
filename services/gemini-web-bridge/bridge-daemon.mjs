@@ -12,10 +12,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import wsPkg from "ws";
-
-const WebSocket = wsPkg.WebSocket || wsPkg;
-const WebSocketServer = wsPkg.WebSocketServer || wsPkg.Server;
+import WebSocket, { WebSocketServer } from "ws";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -115,6 +112,7 @@ process.on("unhandledRejection", (err) => {
 
 // ── Chrome Extension WebSocket State ────────────────────────────────────────
 
+const extensionClients = new Set();
 let chromeClient = null;
 let chromeClientVersion = null;
 let requestIdCounter = 0;
@@ -125,25 +123,36 @@ let requestIdCounter = 0;
  */
 let activeRequest = null;
 
+function getOpenExtensionClients() {
+  const ordered = [];
+  if (chromeClient && chromeClient.readyState === WebSocket.OPEN) {
+    ordered.push(chromeClient);
+  }
+  for (const client of extensionClients) {
+    if (client !== chromeClient && client.readyState === WebSocket.OPEN) {
+      ordered.push(client);
+    }
+  }
+  return ordered;
+}
+
 function isExtensionConnected() {
-  return Boolean(chromeClient && chromeClient.readyState === WebSocket.OPEN);
+  return getOpenExtensionClients().length > 0;
 }
 
 function setActiveExtension(ws, reason, version = null) {
-  const previous = chromeClient;
-  if (previous && previous !== ws) {
-    log("INFO", `Replacing previous extension WebSocket (${reason})`);
-    chromeClient = ws;
-    try {
-      previous.terminate();
-    } catch {
-      // Ignore cleanup error.
-    }
-  } else {
+  const isNew = !extensionClients.has(ws);
+  extensionClients.add(ws);
+  if (!chromeClient || chromeClient.readyState !== WebSocket.OPEN) {
     chromeClient = ws;
   }
-  chromeClientVersion = version || null;
-  log("INFO", `Chrome extension connected (${reason}${version ? `, v${version}` : ""})`);
+  if (version) chromeClientVersion = version;
+  if (isNew || reason === "identify:extension") {
+    log(
+      "INFO",
+      `Chrome extension connected (${reason}${version ? `, v${version}` : ""}, pool=${getOpenExtensionClients().length})`
+    );
+  }
 }
 
 function settleActiveRequest(result) {
@@ -366,7 +375,8 @@ async function processQueue() {
 }
 
 function dispatchSingleToExtension(prompt) {
-  if (!isExtensionConnected()) {
+  const candidates = getOpenExtensionClients();
+  if (candidates.length === 0) {
     return Promise.resolve({
       ok: false,
       text: "Error: Chrome extension not connected. Open Chrome with https://gemini.google.com and the extension active.",
@@ -375,7 +385,7 @@ function dispatchSingleToExtension(prompt) {
   }
 
   const requestId = `req_${Date.now()}_${++requestIdCounter}`;
-  log("INFO", `Dispatching prompt (${prompt.length} chars) to extension (req: ${requestId})`);
+  log("INFO", `Dispatching prompt (${prompt.length} chars) to extension (req: ${requestId}, pool=${candidates.length})`);
 
   return new Promise((resolve) => {
     const timeout = setTimeout(() => {
@@ -387,28 +397,66 @@ function dispatchSingleToExtension(prompt) {
       });
     }, REQUEST_TIMEOUT_MS);
 
-    activeRequest = { requestId, resolve, timeout, settled: false };
+    activeRequest = {
+      requestId,
+      prompt,
+      candidates,
+      candidateIndex: 0,
+      resolve,
+      timeout,
+      settled: false,
+    };
 
-    try {
-      chromeClient.send(JSON.stringify({ action: "ask", prompt, requestId }), (err) => {
-        if (err) {
-          log("ERROR", `WebSocket send error for ${requestId}: ${err.message}`);
+    sendToCurrentCandidate();
+  });
+}
+
+function sendToCurrentCandidate() {
+  if (!activeRequest || activeRequest.settled) return;
+  const { candidates, candidateIndex, prompt, requestId } = activeRequest;
+  const target = candidates[candidateIndex];
+  if (!target || target.readyState !== WebSocket.OPEN) {
+    if (candidateIndex + 1 < candidates.length) {
+      activeRequest.candidateIndex += 1;
+      sendToCurrentCandidate();
+      return;
+    }
+    settleActiveRequest({
+      ok: false,
+      text: "Error: Chrome extension disconnected before prompt could be sent.",
+      isError: true,
+    });
+    return;
+  }
+  try {
+    target.send(JSON.stringify({ action: "ask", prompt, requestId }), (err) => {
+      if (err) {
+        log("ERROR", `WebSocket send error for ${requestId}: ${err.message}`);
+        if (activeRequest && activeRequest.candidateIndex + 1 < activeRequest.candidates.length) {
+          activeRequest.candidateIndex += 1;
+          sendToCurrentCandidate();
+        } else {
           settleActiveRequest({
             ok: false,
             text: `Error sending to extension: ${err.message}`,
             isError: true,
           });
         }
-      });
-    } catch (err) {
-      log("ERROR", `WebSocket send threw for ${requestId}: ${err?.message || err}`);
+      }
+    });
+  } catch (err) {
+    log("ERROR", `WebSocket send threw for ${requestId}: ${err?.message || err}`);
+    if (activeRequest && activeRequest.candidateIndex + 1 < activeRequest.candidates.length) {
+      activeRequest.candidateIndex += 1;
+      sendToCurrentCandidate();
+    } else {
       settleActiveRequest({
         ok: false,
         text: `Error sending to extension: ${err?.message || String(err)}`,
         isError: true,
       });
     }
-  });
+  }
 }
 
 // ── WebSocket Server (127.0.0.1:WS_PORT) ────────────────────────────────────
@@ -431,9 +479,9 @@ wss.on("error", (err) => {
 });
 
 const keepaliveInterval = setInterval(() => {
-  if (isExtensionConnected()) {
+  for (const client of getOpenExtensionClients()) {
     try {
-      chromeClient.ping();
+      client.ping();
     } catch {
       // Ignore ping error; close/error handler cleans up.
     }
@@ -472,7 +520,7 @@ wss.on("connection", (ws, req) => {
     if (msg.action === "ping") return;
 
     if (msg.action === "ask") {
-      if (ws === chromeClient) {
+      if (extensionClients.has(ws)) {
         log("WARN", "Ignoring unexpected 'ask' message originating from extension socket");
         return;
       }
@@ -497,8 +545,19 @@ wss.on("connection", (ws, req) => {
     }
 
     const text = typeof msg.text === "string" ? msg.text : String(msg.text ?? "");
+    if (
+      (text.startsWith("Error: No Gemini tab open") ||
+        text.startsWith("Error sending to content script")) &&
+      activeRequest.candidateIndex + 1 < activeRequest.candidates.length
+    ) {
+      log("INFO", `Extension slot #${activeRequest.candidateIndex} has no Gemini tab; failing over to next profile`);
+      activeRequest.candidateIndex += 1;
+      sendToCurrentCandidate();
+      return;
+    }
     const savedPaths = saveGeneratedImages(msg.images);
     const isErr = isKnownExtensionErrorText(text) && savedPaths.length === 0;
+    if (!isErr) chromeClient = ws;
     let finalText = text;
     if (savedPaths.length > 0) {
       const imageSection = `[已自动保存 Gemini 生成图片]\n${savedPaths.map((p) => `- ${p}`).join("\n")}`;
@@ -513,18 +572,20 @@ wss.on("connection", (ws, req) => {
 
   ws.on("close", (code) => {
     log("INFO", `WebSocket client disconnected (code=${code})`);
+    extensionClients.delete(ws);
     if (chromeClient === ws) {
-      chromeClient = null;
-      chromeClientVersion = null;
-      log("INFO", "Chrome extension disconnected (chromeClient cleared)");
+      chromeClient = getOpenExtensionClients()[0] || null;
+      if (!chromeClient) chromeClientVersion = null;
+      log("INFO", `Preferred extension disconnected (remaining pool=${getOpenExtensionClients().length})`);
     }
   });
 
   ws.on("error", (err) => {
     log("WARN", `WebSocket client error: ${err?.message || err}`);
+    extensionClients.delete(ws);
     if (chromeClient === ws) {
-      chromeClient = null;
-      chromeClientVersion = null;
+      chromeClient = getOpenExtensionClients()[0] || null;
+      if (!chromeClient) chromeClientVersion = null;
     }
   });
 });

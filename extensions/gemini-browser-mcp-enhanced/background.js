@@ -156,6 +156,8 @@ function trackTab(tabId, url) {
 
   if (isGemini && !had) {
     geminiTabIds.add(tabId);
+    // Prevent Chrome Memory Saver / background throttling from freezing Gemini
+    chrome.tabs.update(tabId, { autoDiscardable: false }).catch(() => {});
     // Auto-focus the first available tab
     if (focusedTabId === null) {
       focusedTabId = tabId;
@@ -242,9 +244,27 @@ function connect() {
           return;
         }
 
-        chrome.tabs.sendMessage(tabId, {
-          action: 'inject', prompt: data.prompt, requestId: data.requestId
-        }).catch((err) => {
+        // Ensure the Gemini tab stays un-discarded and active inside its window
+        await chrome.tabs.update(tabId, { autoDiscardable: false, active: true }).catch(() => {});
+
+        const payload = { action: 'inject', prompt: data.prompt, requestId: data.requestId };
+        const sendToTab = async () => {
+          try {
+            await chrome.tabs.sendMessage(tabId, payload);
+          } catch (err) {
+            const msg = String(err?.message || err || '');
+            if (msg.includes('Receiving end does not exist') && chrome.scripting?.executeScript) {
+              console.warn('[Bridge BG] Content script missing, auto-injecting content.js into tab', tabId);
+              await chrome.scripting.executeScript({ target: { tabId }, files: ['content.js'] });
+              await new Promise((r) => setTimeout(r, 300));
+              await chrome.tabs.sendMessage(tabId, payload);
+              return;
+            }
+            throw err;
+          }
+        };
+
+        sendToTab().catch((err) => {
           console.error('[Bridge BG] Message send error:', err);
           ws.send(JSON.stringify({
             text: `Error sending to content script: ${err.message}. Please refresh the Gemini tab.`,
@@ -292,6 +312,15 @@ function stopKeepalive() {
 // ── Message handlers ────────────────────────────────────────────
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Unthrottled timer for content scripts running inside occluded/hidden Chrome windows
+  if (message.action === 'bgSleep') {
+    const ms = Math.max(0, Math.min(Number(message.ms) || 0, 30000));
+    setTimeout(() => {
+      try { sendResponse({ ok: true }); } catch {}
+    }, ms);
+    return true;
+  }
+
   // Keepalive ping from content script
   if (message.action === 'ping') {
     if (!ws || ws.readyState !== WebSocket.OPEN) {

@@ -37,6 +37,7 @@ export class EventHub {
     this.theme = "light";
     this.timestamp = nowIso();
     this.clients = new Set();
+    this.listeners = new Set();
     this.agents = new Map(
       this.engines.map((id) => [id, { id, state: "idle", taskSummary: "" }])
     );
@@ -124,13 +125,34 @@ export class EventHub {
   }
 
   broadcast() {
-    if (this.clients.size === 0) return;
     const payload = this.snapshot();
     this.broadcastEvent("agent_state", payload);
   }
 
+  addListener(fn) {
+    if (typeof fn !== "function") return () => {};
+    this.listeners.add(fn);
+    return () => this.removeListener(fn);
+  }
+
+  removeListener(fn) {
+    this.listeners.delete(fn);
+  }
+
+  notifyListeners(event, payload) {
+    for (const fn of [...this.listeners]) {
+      try {
+        fn(event, payload);
+      } catch {
+        // Internal listeners must never break the SSE broadcast path.
+      }
+    }
+  }
+
   broadcastEvent(event, payload) {
-    if (this.clients.size === 0) return;
+    // Background consumers (Happy Mobile sync, watchers) must see every event
+    // even when no browser SSE client is attached.
+    this.notifyListeners(event, payload);
     for (const client of [...this.clients]) {
       const ok = this.writeEvent(client.res, event, payload);
       if (!ok) this.clients.delete(client);
@@ -168,5 +190,6 @@ export class EventHub {
       }
     }
     this.clients.clear();
+    this.listeners.clear();
   }
 }

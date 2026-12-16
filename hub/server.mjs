@@ -31,6 +31,7 @@ import {
 import { PluginService } from "./lib/plugins.mjs";
 import { readHappyConfig, updateHappyConfig } from "./lib/happy-config.mjs";
 import { CospanWatcher } from "./lib/cospan-watcher.mjs";
+import { HappySyncBridge } from "./lib/happy-sync.mjs";
 
 // Ensure Node fetch to 127.0.0.1 services is never hijacked by Clash/system HTTP_PROXY,
 // while preserving proxy variables for child git/cospan processes that access the internet.
@@ -126,6 +127,72 @@ const cospanWatcher = new CospanWatcher({
   fallbackCwd: REPO_ROOT,
   onAgentState: applyMirrorAgentState,
 });
+
+const happySync = new HappySyncBridge({
+  roomStore,
+  eventHub,
+  onSendCommand: async ({ roomId, content, replyToId, attachments = [] }) => {
+    const room = roomStore.require(roomId);
+    const savedImages = [];
+    if (Array.isArray(attachments) && attachments.length > 0) {
+      const uploadDir = path.join(DATA_DIR, "mobile-uploads");
+      fs.mkdirSync(uploadDir, { recursive: true });
+      for (const att of attachments.slice(0, 3)) {
+        const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/i.exec(
+          String(att?.dataUrl || "")
+        );
+        if (!match) continue;
+        const ext = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
+        const fileName = `mobile-${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`;
+        const filePath = path.join(uploadDir, fileName);
+        fs.writeFileSync(filePath, Buffer.from(match[2], "base64"));
+        savedImages.push(filePath);
+      }
+    }
+    const enrichedContent =
+      savedImages.length > 0
+        ? `${content}\n\n[手机端上传图片]\n${savedImages.map((p) => `- ${p}`).join("\n")}`
+        : content;
+    return dispatchRoomMessage({
+      room,
+      content: enrichedContent,
+      replyToId,
+      sender: "mobile",
+      images: savedImages,
+    });
+  },
+  onCreateRoomCommand: async ({ name, cwd, members }) => {
+    const room = roomStore.create({ name, cwd, members });
+    eventHub.broadcastEvent("room_list", {
+      type: "room_list",
+      action: "created",
+      room,
+      roomId: room.id,
+      source: "mobile",
+      timestamp: new Date().toISOString(),
+    });
+    return room;
+  },
+  onDeleteRoomCommand: async ({ roomId }) => {
+    roomStore.remove(roomId);
+    eventHub.broadcastEvent("room_list", {
+      type: "room_list",
+      action: "removed",
+      roomId,
+      source: "mobile",
+      timestamp: new Date().toISOString(),
+    });
+    return { ok: true, roomId };
+  },
+  onSetCommanderCommand: async ({ commander }) => {
+    const normalized = normalizeEngine(commander);
+    if (!normalized) throw new Error("commander 必须是 5 个引擎之一");
+    eventHub.setCommander(normalized);
+    return { commander: normalized };
+  },
+});
+
+eventHub.addListener((event, payload) => happySync.onHubEvent(event, payload));
 
 // ── Engine routing ──────────────────────────────────────────────────────────
 
@@ -227,20 +294,29 @@ async function runCospanEngine(engine, prompt, cwd) {
     };
   }
 
-  const dispatchToken = cospanWatcher.beginOwnedDispatch({ engine, cwd });
   let result;
-  try {
-    result = await pluginService.runCospan(
-      ["send", "--to", engine, "--wait", "--prompt", prompt],
-      { cwd, timeoutMs: COSPAN_TIMEOUT_MS }
-    );
-  } finally {
-    cospanWatcher.endOwnedDispatch(dispatchToken);
-  }
-  const text = `${result.stdout || ""}${result.stderr || ""}`.trim();
-  const ownedMatch = /\[cospan\]\s+job\s+(\S+)\s+started/i.exec(text);
-  if (ownedMatch) {
-    cospanWatcher.markOwnedJob(ownedMatch[1]);
+  let text = "";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const dispatchToken = cospanWatcher.beginOwnedDispatch({ engine, cwd });
+    try {
+      result = await pluginService.runCospan(
+        ["send", "--to", engine, "--wait", "--prompt", prompt],
+        { cwd, timeoutMs: COSPAN_TIMEOUT_MS }
+      );
+    } finally {
+      cospanWatcher.endOwnedDispatch(dispatchToken);
+    }
+    text = `${result.stdout || ""}${result.stderr || ""}`.trim();
+    const ownedMatch = /\[cospan\]\s+job\s+(\S+)\s+started/i.exec(text);
+    if (ownedMatch) {
+      cospanWatcher.markOwnedJob(ownedMatch[1]);
+    }
+    const transientUpstream =
+      !result.ok &&
+      !result.timedOut &&
+      /HTTP 502|502:|upstream_error|stream disconnected before completion|EOF/i.test(text);
+    if (result.ok || !transientUpstream || attempt === 1) break;
+    await new Promise((r) => setTimeout(r, 1500));
   }
 
   if (!result.ok) {
@@ -616,10 +692,12 @@ async function runMuseOps(prompt) {
   const taskCode = findTaskCode(text, parsed);
   let waited = false;
 
-  const clearlyTerminal =
-    /\b(succeeded|success|completed|complete|failed|error|cancelled|canceled|done)\b|已完成|成功|失败|已取消/i.test(
-      text
-    );
+  const museStatus = String(parsed?.task?.status || "").toLowerCase();
+  const clearlyTerminal = museStatus
+    ? ["done", "failed", "cancelled", "canceled", "succeeded", "completed"].includes(museStatus)
+    : /\b(succeeded|success|completed|complete|failed|cancelled|canceled|done)\b|已完成|成功|失败|已取消/i.test(
+        text
+      ) && !/\b(running|queued|waiting_account|Working)\b/i.test(text);
   if (!createResult?.isError && taskCode && !clearlyTerminal) {
     try {
       const waitResult = await callMcpTool(
@@ -847,6 +925,7 @@ async function buildHealthUncached() {
       },
     },
     cospanWatcher: cospanWatcher.getStats(),
+    happySync: happySync.getStatus(),
     processes: {
       happy: Boolean(processes.happy),
       happyAgent: Boolean(processes.happyAgent),
@@ -1014,6 +1093,7 @@ async function dispatchRoomMessage({
   targetEngine = null,
   replyToId: rawReplyToId = null,
   sender = null,
+  images = [],
 }) {
   const content = cleanContent(rawContent);
   const mentions = parseMentions(content);
@@ -1055,6 +1135,7 @@ async function dispatchRoomMessage({
       role: "user",
       sender: normalizedSender,
       content,
+      images: Array.isArray(images) ? images : [],
       replyToId,
       status: "completed",
     },
@@ -1117,15 +1198,20 @@ async function dispatchRoomMessage({
   });
 
   const replies = await Promise.all(
-    pendingMessages.map((pendingMessage, index) =>
-      executeEngineReply({
-        engine: targets[index],
-        prompt,
+    pendingMessages.map((pendingMessage, index) => {
+      const target = targets[index];
+      const enginePrompt =
+        targets.length > 1
+          ? `${prompt}\n\n[总指挥室路由约束：Hub 已并行通知所有被 @ 的引擎。你只代表 @${target} 自己作答，严禁替其他引擎发言，也禁止调用 cospan 或 office_dispatch 再次派发给其他引擎。]`
+          : prompt;
+      return executeEngineReply({
+        engine: target,
+        prompt: enginePrompt,
         room,
         pendingMessage,
         userMessage,
-      })
-    )
+      });
+    })
   );
 
   return { userMessage, replies };
@@ -1257,7 +1343,7 @@ function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) 
 router.get("/mcp", async ({ res }) => {
   sendJson(res, 200, {
     name: "gods-workhorse-office-hub",
-    version: "0.1.2",
+    version: "0.1.4",
     endpoint: `http://${HUB_HOST}:${HUB_PORT}/mcp`,
     tools: HUB_MCP_TOOLS.map((t) => t.name),
   });
@@ -1278,7 +1364,7 @@ router.post("/mcp", async ({ req, res }) => {
     replyOk({
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.2" },
+      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.4" },
     });
     return;
   }
@@ -1565,6 +1651,7 @@ server.listen(HUB_PORT, HUB_HOST, () => {
   void pluginService.getCospanStatus();
   void monitorLiveState();
   cospanWatcher.start();
+  happySync.start().catch(() => {});
 });
 
 const monitorTimer = setInterval(() => {
@@ -1579,6 +1666,7 @@ function shutdown(signal) {
   console.log(`[hub] Received ${signal}, shutting down...`);
   clearInterval(monitorTimer);
   cospanWatcher.stop();
+  happySync.stop();
   eventHub.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

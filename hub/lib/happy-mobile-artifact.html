@@ -1,0 +1,2266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <title>牛马办公室 · 总指挥室</title>
+  <link rel="stylesheet" href="/api/v1/style.css" media="print" onload="this.media='all'">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --hm-bg: light-dark(#ffffff, #15171c);
+      --hm-bg-soft: light-dark(#f4f5f8, #20232b);
+      --hm-text: var(--happy-text, light-dark(#17181c, #f3f4f6));
+      --hm-muted: var(--happy-muted, light-dark(#666a73, #a4a8b2));
+      --hm-faint: var(--happy-faint, light-dark(#8b8f98, #7e828c));
+      --hm-border: var(--happy-border, light-dark(#e6e8ee, #2e323c));
+      --hm-accent: var(--happy-accent, light-dark(#5b5ce6, #7f84ff));
+      --hm-ok: light-dark(#1f9254, #56d68d);
+      --hm-warn: light-dark(#b46a00, #f0b45c);
+      --hm-danger: light-dark(#c83b3b, #ff8585);
+      --hm-radius: 16px;
+      --hm-shadow: 0 12px 34px rgba(0, 0, 0, 0.16);
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      min-height: 100%;
+      overflow: hidden;
+      background: var(--hm-bg);
+      color: var(--hm-text);
+      font-family: var(--happy-font, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif);
+      font-size: 15px;
+      line-height: 1.45;
+      -webkit-text-size-adjust: 100%;
+      overscroll-behavior: none;
+    }
+
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      max-width: 920px;
+      margin: 0 auto;
+      overflow: hidden;
+      background: var(--hm-bg);
+    }
+
+    #app[data-keyboard="open"] {
+      position: fixed;
+      left: 0;
+      right: 0;
+      top: var(--vv-top, 0px);
+      height: var(--vv-height, 100dvh);
+    }
+
+    #app[data-keyboard="open"] .composer {
+      padding-bottom: 8px;
+    }
+
+    button, input, textarea {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      -webkit-tap-highlight-color: transparent;
+      cursor: pointer;
+    }
+
+    .topbar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px 9px;
+      border-bottom: 1px solid var(--hm-border);
+      background: var(--hm-bg);
+    }
+
+    .room-switch {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 0 12px;
+      border: 1px solid var(--hm-border);
+      border-radius: 999px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-text);
+      font-weight: 600;
+      font-size: 14px;
+    }
+
+    .room-switch .chevron {
+      color: var(--hm-faint);
+      font-size: 11px;
+    }
+
+    .room-heading {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .room-heading h1 {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1.25;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .room-heading p {
+      margin: 2px 0 0;
+      color: var(--hm-muted);
+      font-size: 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .sync-badge {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      max-width: 88px;
+      padding: 5px 8px;
+      border-radius: 999px;
+      background: var(--hm-bg-soft);
+      border: 1px solid var(--hm-border);
+      color: var(--hm-muted);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .sync-badge::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      flex: 0 0 auto;
+    }
+
+    .sync-badge[data-status="online"] { color: var(--hm-ok); }
+    .sync-badge[data-status="syncing"],
+    .sync-badge[data-status="connecting"] { color: var(--hm-warn); }
+    .sync-badge[data-status="offline"] { color: var(--hm-danger); }
+    .sync-badge[data-status="unavailable"] { color: var(--hm-faint); }
+
+    .engines {
+      flex: 0 0 auto;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--hm-border);
+      background: var(--hm-bg);
+    }
+
+    .engine {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      min-width: 0;
+      padding: 5px 2px 4px;
+      border-radius: 12px;
+      border: 1px solid var(--hm-border);
+      background: var(--hm-bg-soft);
+      color: var(--hm-muted);
+      font-size: 11px;
+      transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+    }
+
+    .engine:active { transform: scale(0.96); }
+
+    .engine.commander {
+      border-color: color-mix(in srgb, var(--hm-accent) 70%, var(--hm-border));
+      background: color-mix(in srgb, var(--hm-accent) 12%, var(--hm-bg-soft));
+    }
+
+    .engine-avatar-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .engine-crown {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      font-size: 11px;
+      line-height: 1;
+      filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+    }
+
+    .engine-dot {
+      position: absolute;
+      bottom: -1px;
+      right: -1px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--hm-faint);
+      border: 1.5px solid var(--hm-bg);
+    }
+
+    .engine-name {
+      font-weight: 650;
+      font-size: 11px;
+      line-height: 1.15;
+      color: var(--hm-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 100%;
+    }
+
+    .engine.commander .engine-name {
+      color: var(--hm-accent);
+    }
+
+    .agent-logo {
+      flex: 0 0 auto;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      border: 1px solid color-mix(in srgb, var(--hm-border) 80%, transparent);
+      background: var(--hm-bg);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+    }
+
+    .agent-logo img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .msg-meta .agent-logo {
+      width: 22px;
+      height: 22px;
+    }
+
+    .engine .agent-logo {
+      width: 28px;
+      height: 28px;
+    }
+
+    .engine[data-state="working"] .engine-dot,
+    .engine[data-state="thinking"] .engine-dot {
+      background: var(--hm-warn);
+      animation: pulse-dot 1.2s ease-in-out infinite;
+    }
+
+    .engine[data-state="blocked"] .engine-dot {
+      background: var(--hm-danger);
+    }
+
+    .engine[data-state="working"] { border-color: color-mix(in srgb, var(--hm-warn) 45%, var(--hm-border)); }
+    .engine[data-state="blocked"] { border-color: color-mix(in srgb, var(--hm-danger) 45%, var(--hm-border)); }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 0.35; transform: scale(0.85); }
+      50% { opacity: 1; transform: scale(1.15); }
+    }
+
+    .timeline {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 12px 12px 18px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .timeline-empty,
+    .timeline-note {
+      margin: 10px auto;
+      max-width: 460px;
+      color: var(--hm-faint);
+      font-size: 13px;
+      text-align: center;
+      line-height: 1.6;
+    }
+
+    .timeline-note {
+      padding: 6px 10px;
+      border: 1px dashed var(--hm-border);
+      border-radius: 10px;
+    }
+
+    .msg {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      margin: 0 0 13px;
+      max-width: 92%;
+    }
+
+    .msg.user {
+      margin-left: auto;
+      align-items: flex-end;
+    }
+
+    .msg.system {
+      max-width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+      align-items: center;
+    }
+
+    .msg-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 0 3px;
+      color: var(--hm-faint);
+      font-size: 11px;
+    }
+
+    .sender {
+      color: var(--hm-muted);
+      font-weight: 650;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid var(--hm-border);
+      background: var(--hm-bg-soft);
+      color: var(--hm-muted);
+      font-size: 10px;
+      font-weight: 650;
+      line-height: 1.6;
+    }
+
+    .badge.engine {
+      color: var(--hm-accent);
+      border-color: color-mix(in srgb, var(--hm-accent) 35%, var(--hm-border));
+    }
+
+    .badge.error { color: var(--hm-danger); border-color: color-mix(in srgb, var(--hm-danger) 40%, var(--hm-border)); }
+    .badge.blocked { color: var(--hm-warn); border-color: color-mix(in srgb, var(--hm-warn) 40%, var(--hm-border)); }
+
+    .quote-btn {
+      border: 0;
+      background: transparent;
+      color: var(--hm-faint);
+      font-size: 11px;
+      padding: 2px 4px;
+      border-radius: 6px;
+    }
+
+    .quote-btn:hover { background: var(--hm-bg-soft); color: var(--hm-accent); }
+
+    .quoted {
+      max-width: 100%;
+      padding: 5px 9px;
+      border-left: 3px solid var(--hm-border);
+      border-radius: 6px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-muted);
+      font-size: 12px;
+      line-height: 1.45;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      word-break: break-word;
+    }
+
+    .bubble {
+      position: relative;
+      max-width: 100%;
+      padding: 9px 12px;
+      border: 1px solid var(--hm-border);
+      border-radius: var(--hm-radius);
+      background: var(--hm-bg-soft);
+      color: var(--hm-text);
+      font-size: 14px;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .msg.user .bubble {
+      background: color-mix(in srgb, var(--hm-accent) 12%, var(--hm-bg-soft));
+      border-color: color-mix(in srgb, var(--hm-accent) 30%, var(--hm-border));
+    }
+
+    .msg.system .bubble {
+      padding: 7px 11px;
+      border-style: dashed;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--hm-muted);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .msg.error .bubble,
+    .msg.blocked .bubble {
+      border-color: color-mix(in srgb, var(--hm-danger) 40%, var(--hm-border));
+    }
+
+    .msg.blocked .bubble {
+      border-color: color-mix(in srgb, var(--hm-warn) 50%, var(--hm-border));
+    }
+
+    .md-line { min-height: 1.2em; }
+    .md-line + .md-line { margin-top: 2px; }
+    .md-line.md-empty { min-height: 0.55em; }
+
+    .inline-code {
+      padding: 1px 4px;
+      border-radius: 5px;
+      background: color-mix(in srgb, var(--hm-text) 8%, transparent);
+      font-family: var(--happy-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+      font-size: 0.92em;
+    }
+
+    .code-block {
+      position: relative;
+      margin: 7px 0;
+      border: 1px solid var(--hm-border);
+      border-radius: 10px;
+      background: color-mix(in srgb, var(--hm-text) 5%, var(--hm-bg));
+      overflow: hidden;
+    }
+
+    .code-lang {
+      display: block;
+      padding: 4px 10px;
+      border-bottom: 1px solid var(--hm-border);
+      color: var(--hm-faint);
+      font-size: 10px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+
+    .code-block pre {
+      margin: 0;
+      padding: 9px 10px;
+      overflow-x: auto;
+      font-family: var(--happy-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre;
+    }
+
+    .bubble a {
+      color: var(--hm-accent);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .typing {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 1.2em;
+    }
+
+    .typing span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--hm-muted);
+      animation: typing-bounce 1s ease-in-out infinite;
+    }
+
+    .typing span:nth-child(2) { animation-delay: 0.15s; }
+    .typing span:nth-child(3) { animation-delay: 0.3s; }
+
+    @keyframes typing-bounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: 0.35; }
+      30% { transform: translateY(-4px); opacity: 1; }
+    }
+
+    .msg-state {
+      padding: 0 3px;
+      color: var(--hm-faint);
+      font-size: 10px;
+    }
+
+    .composer {
+      flex: 0 0 auto;
+      padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 10px);
+      border-top: 1px solid var(--hm-border);
+      background: var(--hm-bg);
+    }
+
+    .toolbar-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding-bottom: 8px;
+    }
+
+    .attach-btn {
+      flex: 0 0 auto;
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      border: 1px solid var(--hm-border);
+      background: var(--hm-bg-soft);
+      color: var(--hm-accent);
+      font-size: 19px;
+      font-weight: 500;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .attach-btn:active { transform: scale(0.95); }
+
+    .mentions {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .mentions::-webkit-scrollbar { display: none; }
+
+    .attach-strip {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 2px 0 8px;
+      scrollbar-width: none;
+    }
+
+    .attach-strip::-webkit-scrollbar { display: none; }
+
+    .attach-thumb {
+      position: relative;
+      flex: 0 0 auto;
+      width: 56px;
+      height: 56px;
+      border-radius: 12px;
+      border: 1px solid var(--hm-border);
+      background: var(--hm-bg-soft);
+      overflow: visible;
+    }
+
+    .attach-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      border-radius: 11px;
+      display: block;
+    }
+
+    .attach-remove {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 1px solid var(--hm-border);
+      background: var(--hm-bg);
+      color: var(--hm-text);
+      font-size: 13px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .pill {
+      flex: 0 0 auto;
+      min-height: 30px;
+      padding: 0 11px;
+      border: 1px solid var(--hm-border);
+      border-radius: 999px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .pill:active { transform: scale(0.97); }
+
+    .quote-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 7px;
+      padding: 6px 9px;
+      border-left: 3px solid var(--hm-accent);
+      border-radius: 7px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-muted);
+      font-size: 12px;
+    }
+
+    .quote-bar span {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .quote-cancel {
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      border: 0;
+      border-radius: 50%;
+      background: transparent;
+      color: var(--hm-faint);
+      font-size: 16px;
+      line-height: 1;
+    }
+
+    .composer-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .input {
+      flex: 1 1 auto;
+      min-height: 42px;
+      max-height: 124px;
+      resize: none;
+      padding: 10px 14px;
+      border: 1px solid var(--hm-border);
+      border-radius: 20px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-text);
+      font-size: 16px;
+      line-height: 1.4;
+      outline: none;
+    }
+
+    .input:focus {
+      border-color: color-mix(in srgb, var(--hm-accent) 55%, var(--hm-border));
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--hm-accent) 15%, transparent);
+    }
+
+    .input::placeholder { color: var(--hm-faint); }
+
+    .send {
+      flex: 0 0 auto;
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border: 0;
+      border-radius: 50%;
+      background: var(--hm-accent);
+      color: #fff;
+      font-weight: 700;
+      font-size: 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.15s ease, transform 0.12s ease;
+    }
+
+    .send:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    .cmd-feedback {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      color: var(--hm-faint);
+      font-size: 11px;
+      min-height: 15px;
+    }
+
+    .cmd-feedback[data-status="processing"] { color: var(--hm-warn); }
+    .cmd-feedback[data-status="done"],
+    .cmd-feedback[data-status="delivered"] { color: var(--hm-ok); }
+    .cmd-feedback[data-status="error"] { color: var(--hm-danger); }
+
+    .composer-error {
+      margin-top: 5px;
+      color: var(--hm-danger);
+      font-size: 11px;
+    }
+
+    .scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      background: rgba(0, 0, 0, 0.32);
+      opacity: 0;
+      transition: opacity 180ms ease;
+    }
+
+    .scrim.show { opacity: 1; }
+
+    .drawer {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 21;
+      max-width: 920px;
+      margin: 0 auto;
+      max-height: 78dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 8px 14px calc(env(safe-area-inset-bottom, 0px) + 16px);
+      border: 1px solid var(--hm-border);
+      border-bottom: 0;
+      border-radius: 20px 20px 0 0;
+      background: var(--hm-bg);
+      box-shadow: var(--hm-shadow);
+      overflow: hidden;
+      transform: translateY(102%);
+      transition: transform 220ms cubic-bezier(0.22, 0.8, 0.28, 1);
+    }
+
+    .drawer.open { transform: translateY(0); }
+
+    .drawer-handle {
+      width: 42px;
+      height: 4px;
+      margin: 2px auto 12px;
+      border-radius: 999px;
+      background: var(--hm-border);
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .drawer-head h2 {
+      margin: 0;
+      font-size: 16px;
+    }
+
+    .room-row {
+      display: flex;
+      align-items: stretch;
+      gap: 6px;
+    }
+
+    .room-row .room-item {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .room-del {
+      flex: 0 0 auto;
+      min-width: 50px;
+      padding: 0 10px;
+      border-radius: 12px;
+      border: 1px solid var(--hm-border);
+      background: var(--hm-bg-soft);
+      color: var(--hm-faint);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .room-del.confirm {
+      border-color: color-mix(in srgb, var(--hm-danger) 55%, var(--hm-border));
+      background: color-mix(in srgb, var(--hm-danger) 12%, var(--hm-bg));
+      color: var(--hm-danger);
+    }
+
+    .new-room {
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--hm-border);
+      border-radius: 999px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-accent);
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    .room-list {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      min-height: 0;
+      padding-bottom: 4px;
+    }
+
+    .room-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 10px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      background: transparent;
+      text-align: left;
+    }
+
+    .room-item + .room-item { margin-top: 3px; }
+    .room-item:active { background: var(--hm-bg-soft); }
+    .room-item.active { background: var(--hm-bg-soft); border-color: var(--hm-border); }
+
+    .room-item-main {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .room-item-name {
+      display: block;
+      font-size: 14px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .room-item-meta {
+      display: block;
+      margin-top: 1px;
+      color: var(--hm-faint);
+      font-size: 11px;
+    }
+
+    .unread-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--hm-accent);
+      flex: 0 0 auto;
+    }
+
+    .new-room-form {
+      margin-top: 10px;
+      padding: 12px;
+      border: 1px solid var(--hm-border);
+      border-radius: 12px;
+      background: var(--hm-bg-soft);
+    }
+
+    .new-room-form h3 {
+      margin: 0 0 8px;
+      font-size: 13px;
+    }
+
+    .field {
+      width: 100%;
+      min-height: 42px;
+      margin-bottom: 8px;
+      padding: 9px 11px;
+      border: 1px solid var(--hm-border);
+      border-radius: 10px;
+      background: var(--hm-bg);
+      color: var(--hm-text);
+      font-size: 16px;
+      outline: none;
+    }
+
+    .field:focus { border-color: var(--hm-accent); }
+
+    .form-actions {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+    }
+
+    .btn-secondary,
+    .btn-primary {
+      min-height: 38px;
+      padding: 0 15px;
+      border-radius: 10px;
+      font-weight: 650;
+      font-size: 13px;
+    }
+
+    .btn-secondary {
+      border: 1px solid var(--hm-border);
+      background: transparent;
+      color: var(--hm-muted);
+    }
+
+    .btn-primary {
+      border: 1px solid transparent;
+      background: var(--hm-accent);
+      color: #fff;
+    }
+
+    .form-status {
+      min-height: 14px;
+      margin: 6px 0 0;
+      color: var(--hm-faint);
+      font-size: 11px;
+    }
+
+    .form-status[data-status="error"] { color: var(--hm-danger); }
+    .form-status[data-status="done"] { color: var(--hm-ok); }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    @media (min-width: 720px) {
+      .msg { max-width: 78%; }
+      .timeline { padding-left: 20px; padding-right: 20px; }
+      .topbar, .engines, .composer { padding-left: 20px; padding-right: 20px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <button id="roomsBtn" class="room-switch" type="button" aria-expanded="false" aria-controls="drawer">
+        <span>房间</span><span class="chevron">▼</span>
+      </button>
+      <div class="room-heading">
+        <h1 id="roomName">总指挥室</h1>
+        <p id="roomMeta">正在同步房间…</p>
+      </div>
+      <span id="syncBadge" class="sync-badge" data-status="connecting">连接中…</span>
+    </header>
+
+    <section id="engineStrip" class="engines" aria-label="五引擎状态"></section>
+
+    <main id="timeline" class="timeline" aria-live="polite">
+      <p class="timeline-empty">正在加载房间消息…</p>
+    </main>
+
+    <footer class="composer">
+      <div id="quoteBar" class="quote-bar" hidden>
+        <span id="quoteText"></span>
+        <button id="quoteCancel" class="quote-cancel" type="button" aria-label="取消引用">×</button>
+      </div>
+      <div class="toolbar-row">
+        <button id="attachBtn" class="attach-btn" type="button" aria-label="上传图片" title="上传图片">+</button>
+        <input id="imageInput" type="file" accept="image/*" multiple hidden>
+        <div id="mentionBar" class="mentions" aria-label="快捷 @ 成员"></div>
+      </div>
+      <div id="attachStrip" class="attach-strip" hidden></div>
+      <div class="composer-row">
+        <label class="sr-only" for="input">消息</label>
+        <textarea id="input" class="input" rows="1" placeholder="输入消息，@ 引擎派单…" enterkeyhint="send"></textarea>
+        <button id="sendBtn" class="send" type="button" aria-label="发送" disabled>↑</button>
+      </div>
+      <div id="cmdFeedback" class="cmd-feedback" aria-live="polite"></div>
+      <div id="composerError" class="composer-error" hidden></div>
+    </footer>
+  </div>
+
+  <div id="scrim" class="scrim" hidden></div>
+  <section id="drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+    <div class="drawer-handle"></div>
+    <div class="drawer-head">
+      <h2 id="drawerTitle">所有房间</h2>
+      <button id="newRoomBtn" class="new-room" type="button">+ 新建房间</button>
+    </div>
+    <div id="roomList" class="room-list"></div>
+    <form id="newRoomForm" class="new-room-form" hidden>
+      <h3>新建指挥房间</h3>
+      <label class="sr-only" for="roomNameInput">房间名称</label>
+      <input id="roomNameInput" class="field" type="text" maxlength="80" placeholder="房间名称，例如：今晚联调">
+      <label class="sr-only" for="roomCwdInput">工作目录（可选）</label>
+      <input id="roomCwdInput" class="field" type="text" placeholder="工作目录（可选，留空用 Hub 默认目录）">
+      <div class="form-actions">
+        <button id="createCancel" class="btn-secondary" type="button">取消</button>
+        <button id="createSubmit" class="btn-primary" type="submit">创建</button>
+      </div>
+      <p id="createStatus" class="form-status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <script src="/api/v1/client.js" async onload="window.__onHappyClientReady&&window.__onHappyClientReady()" onerror="window.__onHappyClientError&&window.__onHappyClientError()"></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const ENGINE_ORDER = ["dsh", "codex", "agy", "gemini_web", "muse-ops"];
+      const ENGINE_INFO = {
+        dsh: { name: "大肥鱼", alias: "dsh", bg: "linear-gradient(135deg,#2563eb,#38bdf8)" },
+        codex: { name: "白龙女", alias: "codex", bg: "linear-gradient(135deg,#6366f1,#9333ea)" },
+        agy: { name: "反重力", alias: "反重力", bg: "linear-gradient(135deg,#7c3aed,#ec4899)" },
+        gemini_web: { name: "哈基米", alias: "哈基米", bg: "linear-gradient(135deg,#0284c7,#6366f1)" },
+        "muse-ops": { name: "小缪", alias: "小缪", bg: "linear-gradient(135deg,#f59e0b,#ec4899)" }
+      };
+
+      const ENGINE_AVATARS = {"dsh":"data:image/webp;base64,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","codex":"data:image/webp;base64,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","gemini_web":"data:image/webp;base64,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","agy":"data:image/webp;base64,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","muse-ops":"data:image/webp;base64,UklGRpAOAABXRUJQVlA4WAoAAAAwAAAARwAARwAASUNDUMgBAAAAAAHIAAAAAAQwAABtbnRyUkdCIFhZWiAH4AABAAEAAAAAAABhY3NwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAA9tYAAQAAAADTLQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAlkZXNjAAAA8AAAACRyWFlaAAABFAAAABRnWFlaAAABKAAAABRiWFlaAAABPAAAABR3dHB0AAABUAAAABRyVFJDAAABZAAAAChnVFJDAAABZAAAAChiVFJDAAABZAAAAChjcHJ0AAABjAAAADxtbHVjAAAAAAAAAAEAAAAMZW5VUwAAAAgAAAAcAHMAUgBHAEJYWVogAAAAAAAAb6IAADj1AAADkFhZWiAAAAAAAABimQAAt4UAABjaWFlaIAAAAAAAACSgAAAPhAAAts9YWVogAAAAAAAA9tYAAQAAAADTLXBhcmEAAAAAAAQAAAACZmYAAPKnAAANWQAAE9AAAApbAAAAAAAAAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAACAAAAAcAEcAbwBvAGcAbABlACAASQBuAGMALgAgADIAMAAxADZBTFBIWAIAAA2QhW3b2Ujvn9QYrm3btm3btm3bxqFt27ZtG0U6M0m/zPZb70lETAD+nLYodmH1tQBLXSXX+qX6UnZBxirnJp91BYwpa7eMQOlJ1/SINQCkWl3Tjpj5KSCsHfpCbV5T3qejkAJN87Amt3t9ufDtu5hKfB2WCn6TJt+pozz82zOOtpsGrVdJ6eM7nK9enXbnipH4xYcXZ12qSkNhBFGU3awjDwGQkXrU+20Hc1ctqwAID0+iAIjpjJHy0MoDhQqHADIFhffpiEECIDconRf+w8xQC3vRGvl90B32VqFFp0wgS9Bv8IBujIaAlX0KLYSPze0mmY18zOIrSQZfg+Qi/Xq6fGY2Li/N4+Xj8dHwLpjNZ4OOc5nZnIPO+GAb+tFNS8on1S0v7UpaNlcE6I2mhTBRtskKrYwPTKVB2Ru8Iy3Im54JRJmks0gxgsF30BgXZZSPkSXTcUpRcE50n2AJYfUWxBzg/O0qpR6rniAWSMPJt8if6F4MnEW8Rxrmqm184J3ipkacSeBe4KDG/ZJlHd/Gs+q45IPKd3PzxyYxWDkH9FapM4J361jD/aRmJg2M2euzRkFmkNtsv6FKCObl8iVMBHUubhj4AJoFuZXaDk1RglvN1V6NGj5u8arNUIlB4C46zlAAaa6PHZL2aasgdhnwF81234EJP0Jh/4j/Fz9+jfEDeCEBrwocCmP3IjsAvFzWnt0MaL4LZmf9okpZEuzrn7kMxN8O/gk31bkMgwA+uUMYvTPaIEtuPKqZ6N6T9j0ZdV+dKN5dM+A5cR9YWDkNm3sHcfUxAFZQOCBCCgAAkCwAnQEqSABIAD49HIlDoiGKPts4EAHiUAXMfvp9pNto7hoZu3H/gPVV4gHTN8yH7Aeq10gHSoegB5bPs4/tT6O+aAfxj8M/1A8jf8T4N+F30L7g/2Lkrcnf7L+geZj7Gfpv655zd9/wl1AvyP+f/6feY7D/7T1AvbD7B/t/Bq/wvQf64f473AP5d/OP9b6bf6rxEPqH+d9gD+Z/2T/u/2j+8/C3/Mf9X/Rec385/wn/S/wnwB/zD+r/7X/Be136/f2d9if9eml2ACy76RRrh3frnPuW572jajZxEBYI/u/js9TmkpUf+di/gY76XKc9/h9nAl5hTVRujD4ErICPXQ6ofcQsMJIpuGoDy4KQ7oSj2mAnF2GVck0FjCdnnSfAqhud4/dxw+zAjgeExGfCAgSIgjplt19FoqbtuVun3qlLgeLGj2VvVJ/Z31jNqPqZzKEwmfOG3wjVmKheSitvxFQEIvym0i6FATBK7MAA7j/ST4b6JZgpTU2Pzs094/1hH5lwoQTHEn7m0ibmxU6p3aj18KwxrtzZaG6YWj34TL9a/13QMyajy+liU1CR49S6Hew3JfBT9ebZtRUR5BhubK4uoLRtocAfy6Vt7Z9FPKbQVARcQI0HMZYHiDDYx//cMQUIFc0TJ2MwX/RLu2mn7N02N5+n7t0DYWJDmZNA1I5sRyNJZvUoxXYJxLwm1d5FYkFXOgyjz5DxUkBZyW7dM4E4k6EHvGzkAWZTcg+vaOudaqP/rC2N7nAaSFvbB/2Feobrs+HNuo0Wq9mAEwQ16EnEQKzKxyvOB2um2tUzkSf6OBOmDDWYr6wT9JlDJ3tqYVUtdv4EWgHAJGYM6w4+1Ug/wQgl7A8qpBPGuPzFyLADvUaAkqFdHYzNrhVarMG9umTI5gjWoR7ojLh59HT/4ggye5a2MO88+3OivZ1UzLTbpYKdqid5d29Af1ODopbd96Aa1OGEfWx7PthHCWPQZXRlvMdTgUrJIFWy2LjZ/R47/Tpq2Xmm31xLES8Dz0j8JG76eybhx9+myFkr+04Qg9J4bYWC0uUZ32BNl7dVHYcxvz01LgAVRtdC7HDchQXKQjnVnX3ghUtnpfkZXWZakF4XuzzHazGbnv8zVl49g6JxgQ8C9VaFf4uJY9K+l2uy+eRJfY88/aMZJDY0RRNc6b+fvFbJT+WZa9Qtrb9KWlOFVqI9A5+/8vGUIbxlmUKIVxmU0OH7ja3zPE7Wl8in/39cLFWJ5DEpbCItLfAwbuJSBT8xSevTFwygXKqlaa+v5jsonth54TZ6iknAZ1mYvaNgMFCmZYEbZpKlBiVUqc/wRDKFQlQEQZD3LWZB1Cv54KvMUR27JHz5RvC8tbvx0/gwm+48zahxPNkM/KU0LoRxyOe+LFWuvTVFY69Whr3H3AUQuOpq3ux+PxruLBPXtbnvZPb2EPIeUb+HsnoEolCDw9MDMOTM7VN50/OHRKuYuYl+YwCiUvtcTciw1eCDCfGqHaJmGUiJ9GN/D4I1BMOF/B9+N8hkxkKB+NysV5zu01/woI0XFObn11pzPy/M7pfvV+nf5J8h/+Lj2JfEY8VJpcTMm/u4Z3Lv2uwvM2ootngN4kWlO+HrpfPpNAu2q5zGbkPzG5H1Dqsn0Dxe1Jn979gFMe1SfO5YoxsSfEiVz2sWpqdm2+xFRfnW4jQxyjBuVsekv/dd/3v/MMgPopBlP30duaCymPGP9quB7w9NbXmFxjoVkZ539DH86vyX7AIdfQVL58IywBGp0V0YJihfm0biuvf9+75OnZfFZ5gzyLqetI/iQZX/B479ipN7FQ0xLWsY/iM5IK3F9DpvUkudOadCjBI25iwcxjle7z2IfiT7Uy9tivyAkHMOiPzGD+85rS8rA1MmVTH9lFVPckmZcCC9iqown9I57DBJ5ckdaf/94fPV4VMQAKEMl0oCIV9kDewdCb7j7XBSLKqFNSTFaiVYDYYzSWv21Lx4jtvqTvVd074tvo7QuwsjOQ/WWparr/GzbkchzRl1Y+/X6Iknv0EFipozFX5SF1C9+a1+S3XDP1whJ48OE7lEw/X4F+zGPx2xnQZPgo0lzBYuyTB4n/et2qh87yDqyI5Q4+1hRKqAYleeDPIz2XekT+7LdmcL2v5h0s7Fgkdf/S8MG5/zEmAIFwFHEMXRo6ZhMtTJH321goRv3N6dzr/K8Wm7dz3Hale4FKFeODG/IHF5UATha9JVeMYtHXRoN0YVX9Uq6kh1CIeisiD/7xlmNtGESq9CxuOSgaJ35VrR0rLQSi39NsE6V1sgYNatRKDSeIEq/TZYDIxIJsp/fcOmmRPak1SPl8rmFz5GO4d8apSdx28+CWC/vqLPFsevZ4Gq9WiaXGCK+fvknDXjnvgcGq4Z19oZn4so5FBW9VM3pN09VqeuEOWDqa7p0bgwBPcDPFbIeC+bTd0RJrC8B1m0coNMywjL40uEH+zwkY4YU8dYOhlNJ5V+fOAEFhPaxBqN6dqZ5N6g5WZiVKmql5TiC3UhjKke4QXVMGHwqVPXB9m8VJfw8lW/oNUMk2qWbivli91ejffKyM52gdnB5hTRDnhoH44DhA+gO9oyD5sQj0yvbvv71HvZv8ojDA28XwXiKDa4gUzLOP0/d/wmXwA2IkI1IeiQ9uRj5ViuN9sacdCUbmPqJ59mUL08TWeOS+T/IluGCBzGYwNfO6vymnYlcaC6oaExtINPQD5iJEqBPE6jMkx4R7r6j4eEuruUyVBWAvgjiWXg6nU16ApyG00diUPo4wDDk990Sko7U5NiYU+dcxnQuRMO+B2in+8MmWgBtpaujcg8AZ8RZKTVDdogM0G7qI15o3fkZtDuU27YKsgmlZ46OEq9g/0KLSoUFFmyAB0LV5fUfhzide6wn38aILqj7pAIO13PIaZxBVvplbV/N6HLURGz9CVeoTWwgCPD3HxrgNJuZ7/SjVuAtW4KAfoQRgJ1d9O4DxaLNJuWTBYV9NcfO2zkCT8OEJ5iJ2NeZyCg25W7XdT30b6hpeBu+8BvlNco2sadvLvJeOYGSf2TB4hdgV1OLYiEReqwzmRUAs5cBdDYNLvrsIn9Bj9/8h6/NSWTIoRjpev1ROTTg6Uztad2vcvsJT5Gr82l/aVMQSyOnNAhy4Vw4TmJexg5/e1Hbsf3U/nHPEQ858FWG5kcs1LuyeInHIpEMSNs3EM0DIgwr26XmoCe5wrRXHeD2sEu4g9EXI/rUTnhNy1qtFl9DQMBLPpbN9fPRuWksTppPUatraAbkl5E9IKJj93OvZaajybJP2v8FCaSp28oy8P+2AtlivvesxyGw+rhRvqdDOOHK8YsjpuD9Mc0UXZ/LCy8nDH7hRHIm7v0GNOq5igOiAPMAXvdRsjR0DseOyYm9Uvl/yUflbV7edBKPPS4HbMG5hx7ZKAqPHsrlSAlOPU6ep4fwGR5PXUCNVn/EMCc9kC1VETMghT8wyBbhrr1wOGYRZPP6qQZjAy8zPpjLHTmTJZwAA=="};
+
+      function createAgentLogo(id) {
+        const info = ENGINE_INFO[id];
+        const src = ENGINE_AVATARS[id];
+        if (!info || !src) return null;
+        const wrap = createEl("span", "agent-logo");
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = info.name;
+        img.decoding = "async";
+        wrap.append(img);
+        return wrap;
+      }
+      const SENDER_LABELS = {
+        codex: "白龙女",
+        dsh: "大肥鱼",
+        agy: "反重力",
+        gemini_web: "哈基米",
+        "muse-ops": "小缪",
+        mobile: "手机",
+        user: "我",
+        "cospan-watcher": "cospan 镜像",
+        system: "系统"
+      };
+      const STATE_LABELS = {
+        idle: "空闲",
+        thinking: "思考中",
+        working: "运行中",
+        blocked: "熔断"
+      };
+      const STATUS_LABELS = {
+        connecting: "连接中…",
+        online: "已同步",
+        syncing: "同步中…",
+        offline: "离线重连",
+        unavailable: "不可用"
+      };
+
+      const app = {
+        rooms: [],
+        activeRoomId: null,
+        pendingRoomId: null,
+        pendingRoomTimer: null,
+        seen: loadSeen(),
+        reply: null,
+        sending: false,
+        pendingSends: new Map(),
+        roomFormTracker: null,
+        roomsTracker: null,
+        messagesTracker: null,
+        agentsTracker: null,
+        commander: "agy",
+        pendingCommander: null,
+        commanderTracker: null,
+        lastAgents: null,
+        attachments: [],
+        confirmDeleteRoomId: null,
+        messagesById: new Map()
+      };
+
+      const el = {
+        app: document.getElementById("app"),
+        roomsBtn: document.getElementById("roomsBtn"),
+        roomName: document.getElementById("roomName"),
+        roomMeta: document.getElementById("roomMeta"),
+        syncBadge: document.getElementById("syncBadge"),
+        engineStrip: document.getElementById("engineStrip"),
+        timeline: document.getElementById("timeline"),
+        quoteBar: document.getElementById("quoteBar"),
+        quoteText: document.getElementById("quoteText"),
+        quoteCancel: document.getElementById("quoteCancel"),
+        attachBtn: document.getElementById("attachBtn"),
+        imageInput: document.getElementById("imageInput"),
+        attachStrip: document.getElementById("attachStrip"),
+        mentionBar: document.getElementById("mentionBar"),
+        input: document.getElementById("input"),
+        sendBtn: document.getElementById("sendBtn"),
+        cmdFeedback: document.getElementById("cmdFeedback"),
+        composerError: document.getElementById("composerError"),
+        scrim: document.getElementById("scrim"),
+        drawer: document.getElementById("drawer"),
+        roomList: document.getElementById("roomList"),
+        newRoomBtn: document.getElementById("newRoomBtn"),
+        newRoomForm: document.getElementById("newRoomForm"),
+        roomNameInput: document.getElementById("roomNameInput"),
+        roomCwdInput: document.getElementById("roomCwdInput"),
+        createCancel: document.getElementById("createCancel"),
+        createSubmit: document.getElementById("createSubmit"),
+        createStatus: document.getElementById("createStatus")
+      };
+
+      const timeFmt = new Intl.DateTimeFormat("zh-CN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      });
+
+      function createEl(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined) node.textContent = String(text);
+        return node;
+      }
+
+      function newId() {
+        try {
+          if (window.crypto && typeof window.crypto.randomUUID === "function") {
+            return window.crypto.randomUUID();
+          }
+        } catch {
+          // Fall through to the timestamp id.
+        }
+        return "cmd-" + Date.now().toString(36) + "-" + Math.random().toString(16).slice(2);
+      }
+
+      function loadSeen() {
+        try {
+          const raw = window.localStorage.getItem("agenthub.happy.seen");
+          const parsed = raw ? JSON.parse(raw) : {};
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch {
+          return {};
+        }
+      }
+
+      function saveSeen() {
+        try {
+          window.localStorage.setItem("agenthub.happy.seen", JSON.stringify(app.seen));
+        } catch {
+          // Storage may be unavailable in a sandboxed view.
+        }
+      }
+
+      function loadActiveRoom() {
+        try {
+          return window.localStorage.getItem("agenthub.happy.activeRoom") || null;
+        } catch {
+          return null;
+        }
+      }
+
+      function saveActiveRoom(id) {
+        try {
+          if (id) window.localStorage.setItem("agenthub.happy.activeRoom", id);
+          else window.localStorage.removeItem("agenthub.happy.activeRoom");
+        } catch {
+          // Ignore storage failures.
+        }
+      }
+
+      function loadCache(key) {
+        try {
+          const raw = window.localStorage.getItem("agenthub.happy.cache." + key);
+          return raw ? JSON.parse(raw) : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function saveCache(key, value) {
+        try {
+          window.localStorage.setItem("agenthub.happy.cache." + key, JSON.stringify(value));
+        } catch {
+          // Ignore storage quota or sandbox errors.
+        }
+      }
+
+      function markSeen(roomId) {
+        if (!roomId) return;
+        app.seen[roomId] = new Date().toISOString();
+        saveSeen();
+      }
+
+      function isUnread(room) {
+        if (!room || room.id === app.activeRoomId) return false;
+        const last = Date.parse(room.lastMessageAt || "");
+        const seen = Date.parse(app.seen[room.id] || "");
+        return Number.isFinite(last) && (!Number.isFinite(seen) || last > seen);
+      }
+
+      function engineName(id) {
+        return ENGINE_INFO[id]?.name || SENDER_LABELS[id] || id || "未知";
+      }
+
+      function senderLabel(message) {
+        if (message?.engine && ENGINE_INFO[message.engine]) return engineName(message.engine);
+        if (message?.sender === "user") return "我";
+        if (message?.sender && SENDER_LABELS[message.sender]) return SENDER_LABELS[message.sender];
+        if (message?.role === "system") return "系统";
+        if (message?.sender) return String(message.sender).slice(0, 24);
+        return message?.role === "user" ? "我" : "代理";
+      }
+
+      function formatTime(value) {
+        const date = new Date(value || "");
+        if (!Number.isFinite(date.getTime())) return "";
+        const now = new Date();
+        const sameDay =
+          date.getFullYear() === now.getFullYear() &&
+          date.getMonth() === now.getMonth() &&
+          date.getDate() === now.getDate();
+        return sameDay
+          ? timeFmt.format(date)
+          : (date.getMonth() + 1) + "/" + date.getDate() + " " + timeFmt.format(date);
+      }
+
+      function safeHref(raw) {
+        const value = String(raw || "").trim();
+        if (!value) return null;
+        try {
+          const url = new URL(value, window.location.origin);
+          if (["http:", "https:", "happy:", "mailto:"].includes(url.protocol)) return value;
+        } catch {
+          return null;
+        }
+        return null;
+      }
+
+      function renderInline(text) {
+        const frag = document.createDocumentFragment();
+        const source = String(text || "");
+        let index = 0;
+        let plain = "";
+
+        const flushPlain = () => {
+          if (!plain) return;
+          frag.append(document.createTextNode(plain));
+          plain = "";
+        };
+
+        while (index < source.length) {
+          const char = source[index];
+
+          if (char === "`") {
+            const end = source.indexOf("`", index + 1);
+            if (end > index + 1) {
+              flushPlain();
+              frag.append(createEl("code", "inline-code", source.slice(index + 1, end)));
+              index = end + 1;
+              continue;
+            }
+          }
+
+          if (source.startsWith("**", index)) {
+            const end = source.indexOf("**", index + 2);
+            if (end > index + 2) {
+              flushPlain();
+              frag.append(createEl("strong", "", source.slice(index + 2, end)));
+              index = end + 2;
+              continue;
+            }
+          }
+
+          if (char === "[") {
+            const mid = source.indexOf("](", index + 1);
+            if (mid > index) {
+              const end = source.indexOf(")", mid + 2);
+              if (end > mid + 2) {
+                const label = source.slice(index + 1, mid);
+                const href = safeHref(source.slice(mid + 2, end));
+                flushPlain();
+                if (href) {
+                  const link = createEl("a", "", label);
+                  link.href = href;
+                  link.target = "_blank";
+                  link.rel = "noopener noreferrer";
+                  frag.append(link);
+                } else {
+                  frag.append(document.createTextNode(label));
+                }
+                index = end + 1;
+                continue;
+              }
+            }
+          }
+
+          plain += char;
+          index += 1;
+        }
+
+        flushPlain();
+        return frag;
+      }
+
+      function renderMarkdown(text) {
+        const frag = document.createDocumentFragment();
+        const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
+        let index = 0;
+
+        while (index < lines.length) {
+          const fence = /^```(.*)$/.exec(lines[index]);
+          if (fence) {
+            const language = fence[1].trim();
+            const codeLines = [];
+            index += 1;
+            while (index < lines.length && !/^```\s*$/.test(lines[index])) {
+              codeLines.push(lines[index]);
+              index += 1;
+            }
+            if (index < lines.length) index += 1;
+
+            const block = createEl("div", "code-block");
+            if (language) block.append(createEl("span", "code-lang", language));
+            const pre = createEl("pre");
+            pre.append(createEl("code", "", codeLines.join("\n")));
+            block.append(pre);
+            frag.append(block);
+            continue;
+          }
+
+          const line = lines[index];
+          if (line) {
+            const row = createEl("div", "md-line");
+            row.append(renderInline(line));
+            frag.append(row);
+          } else {
+            const row = createEl("div", "md-line md-empty");
+            row.append(document.createElement("br"));
+            frag.append(row);
+          }
+          index += 1;
+        }
+
+        return frag;
+      }
+
+      function typingIndicator() {
+        const box = createEl("span", "typing");
+        box.setAttribute("aria-label", "正在输入");
+        box.append(createEl("span"), createEl("span"), createEl("span"));
+        return box;
+      }
+
+      function messageElement(message, byId) {
+        const role = message?.role === "user" || message?.role === "system" ? message.role : "agent";
+        const status = String(message?.status || "");
+        const article = createEl("article", "msg " + role);
+        if (status === "pending") article.classList.add("pending");
+        if (status === "error") article.classList.add("error");
+        if (status === "blocked") article.classList.add("blocked");
+
+        const meta = createEl("div", "msg-meta");
+        if (message?.engine && ENGINE_INFO[message.engine]) {
+          const logo = createAgentLogo(message.engine);
+          if (logo) meta.append(logo);
+        }
+        meta.append(createEl("span", "sender", senderLabel(message)));
+        if (message?.engine && ENGINE_INFO[message.engine]) {
+          meta.append(createEl("span", "badge engine", "@" + ENGINE_INFO[message.engine].alias));
+        }
+        const timestamp = formatTime(message?.createdAt);
+        if (timestamp) meta.append(createEl("span", "", timestamp));
+        if (message?.id && role !== "system") {
+          const quote = createEl("button", "quote-btn", "引用");
+          quote.type = "button";
+          quote.addEventListener("click", () => setReply(message));
+          meta.append(quote);
+        }
+        article.append(meta);
+
+        if (message?.replyToId) {
+          const quoted = byId.get(message.replyToId);
+          const preview = quoted
+            ? "回复 " + senderLabel(quoted) + "：" + String(quoted.content || "").replace(/\s+/g, " ").slice(0, 140)
+            : "引用了一条更早的消息";
+          article.append(createEl("div", "quoted", preview));
+        }
+
+        const bubble = createEl("div", "bubble");
+        if (status === "pending" && !String(message?.content || "").trim()) {
+          bubble.append(typingIndicator());
+        } else {
+          bubble.append(renderMarkdown(message?.content || ""));
+        }
+        article.append(bubble);
+
+        const stateText =
+          status === "pending"
+            ? "等待引擎响应…"
+            : status === "error"
+              ? "执行失败"
+              : status === "blocked"
+                ? "已熔断拦截"
+                : "";
+        if (stateText) {
+          const state = createEl("span", "msg-state", stateText);
+          if (status === "error" || status === "blocked") {
+            state.classList.add("badge", status);
+          }
+          article.append(state);
+        }
+
+        return article;
+      }
+
+      function nearBottom() {
+        return el.timeline.scrollHeight - el.timeline.scrollTop - el.timeline.clientHeight < 140;
+      }
+
+      function scrollToBottom() {
+        el.timeline.scrollTop = el.timeline.scrollHeight;
+      }
+
+      function renderTimeline(value) {
+        const messages = Array.isArray(value?.messages) ? value.messages : [];
+        const keepBottom = nearBottom();
+        app.messagesById = new Map(messages.filter((item) => item?.id).map((item) => [item.id, item]));
+        el.timeline.replaceChildren();
+
+        if (messages.length === 0) {
+          const empty = createEl(
+            "p",
+            "timeline-empty",
+            app.activeRoomId ? "这个房间还没有消息。发一条 @ 指令开始吧。" : "请先选择一个房间。"
+          );
+          el.timeline.append(empty);
+        } else {
+          if (Number.isInteger(value?.totalCount) && value.totalCount > messages.length) {
+            el.timeline.append(
+              createEl(
+                "p",
+                "timeline-note",
+                "仅显示最近 " + messages.length + " / " + value.totalCount + " 条消息" +
+                  (value.truncated ? "（较早内容已截断）" : "")
+              )
+            );
+          }
+          for (const message of messages) {
+            el.timeline.append(messageElement(message, app.messagesById));
+          }
+        }
+
+        if (keepBottom) scrollToBottom();
+        reconcilePendingSends(messages);
+        if (app.activeRoomId) {
+          markSeen(app.activeRoomId);
+          renderRoomList();
+        }
+      }
+
+      function renderHeader() {
+        const room = app.rooms.find((item) => item.id === app.activeRoomId) || null;
+        el.roomName.textContent = room?.name || "总指挥室";
+        if (room) {
+          const count = Number.isInteger(room.messageCount) ? room.messageCount : 0;
+          el.roomMeta.textContent = count + " 条消息 · " + (room.cwd || "默认工作目录");
+        } else {
+          el.roomMeta.textContent = app.roomsTracker?.loaded ? "暂无房间" : "正在同步房间…";
+        }
+      }
+
+      function renderMentions() {
+        const room = app.rooms.find((item) => item.id === app.activeRoomId) || null;
+        const members = Array.isArray(room?.members) ? room.members : [];
+        el.mentionBar.replaceChildren();
+        for (const id of ENGINE_ORDER) {
+          if (!members.includes(id)) continue;
+          const info = ENGINE_INFO[id];
+          const pill = createEl("button", "pill", "@" + info.alias);
+          pill.type = "button";
+          pill.addEventListener("click", () => insertMention(info.alias));
+          el.mentionBar.append(pill);
+        }
+        el.mentionBar.hidden = el.mentionBar.childElementCount === 0;
+      }
+
+      function renderComposerState() {
+        const enabled = Boolean(window.happy && app.activeRoomId);
+        el.sendBtn.disabled = !enabled || app.sending;
+        el.input.disabled = !enabled;
+        el.input.placeholder = enabled ? "输入消息，@ 引擎派单…" : "请先选择一个房间";
+      }
+
+      function renderRoomList() {
+        el.roomList.replaceChildren();
+        if (app.rooms.length === 0) {
+          el.roomList.append(
+            createEl("p", "timeline-empty", app.roomsTracker?.loaded ? "还没有房间" : "正在同步房间…")
+          );
+          return;
+        }
+
+        for (const room of app.rooms) {
+          const row = createEl("div", "room-row");
+          const item = createEl("button", "room-item");
+          item.type = "button";
+          if (room.id === app.activeRoomId) item.classList.add("active");
+          const main = createEl("span", "room-item-main");
+          main.append(createEl("span", "room-item-name", room.name || "未命名房间"));
+          const count = Number.isInteger(room.messageCount) ? room.messageCount : 0;
+          const when = room.lastMessageAt ? " · " + formatTime(room.lastMessageAt) : "";
+          main.append(createEl("span", "room-item-meta", count + " 条消息" + when));
+          item.append(main);
+          if (isUnread(room)) item.append(createEl("span", "unread-dot"));
+          item.addEventListener("click", () => {
+            app.confirmDeleteRoomId = null;
+            activateRoom(room.id);
+            closeDrawer();
+          });
+          row.append(item);
+          if (app.rooms.length > 1) {
+            const confirming = app.confirmDeleteRoomId === room.id;
+            const del = createEl("button", confirming ? "room-del confirm" : "room-del", confirming ? "确认?" : "删除");
+            del.type = "button";
+            del.setAttribute("aria-label", confirming ? "确认删除房间" : "删除房间");
+            del.addEventListener("click", (e) => {
+              e.stopPropagation();
+              if (app.confirmDeleteRoomId !== room.id) {
+                app.confirmDeleteRoomId = room.id;
+                renderRoomList();
+                return;
+              }
+              app.confirmDeleteRoomId = null;
+              void deleteRoom(room.id);
+            });
+            row.append(del);
+          }
+          el.roomList.append(row);
+        }
+      }
+
+      async function deleteRoom(roomId) {
+        if (!window.happy || !roomId) return;
+        el.createStatus.dataset.status = "";
+        el.createStatus.textContent = "正在删除房间…";
+        try {
+          const cmdId = newId();
+          await happy.kv.set("cmd/" + cmdId, {
+            id: cmdId,
+            action: "delete_room",
+            roomId,
+            createdAt: new Date().toISOString(),
+            status: "queued"
+          });
+          el.cmdFeedback.dataset.status = "processing";
+          el.cmdFeedback.textContent = "正在删除房间…";
+        } catch (err) {
+          showComposerError("删除房间失败：" + (err?.message || err));
+        }
+      }
+
+      function renderEngines(value) {
+        if (value && typeof value === "object") {
+          app.lastAgents = value;
+          if (typeof value.commander === "string" && ENGINE_INFO[value.commander]) {
+            if (!app.pendingCommander || app.pendingCommander === value.commander) {
+              app.commander = value.commander;
+              if (app.pendingCommander === value.commander) app.pendingCommander = null;
+            }
+          }
+        }
+        const source = value || app.lastAgents || {};
+        const active = Array.isArray(source.activeAgents) ? source.activeAgents : [];
+        const byId = new Map(active.filter((item) => item?.id).map((item) => [item.id, item]));
+        el.engineStrip.replaceChildren();
+        for (const id of ENGINE_ORDER) {
+          const info = ENGINE_INFO[id];
+          const agent = byId.get(id) || { id, state: "idle", taskSummary: "" };
+          const state = STATE_LABELS[agent.state] ? agent.state : "idle";
+          const isCommander = app.commander === id;
+          const chip = createEl("button", isCommander ? "engine commander" : "engine");
+          chip.type = "button";
+          chip.dataset.state = state;
+          chip.dataset.engine = id;
+          chip.setAttribute("aria-pressed", isCommander ? "true" : "false");
+          chip.title =
+            (isCommander ? "当前总指挥 · " : "点击设为总指挥 · ") +
+            (agent.taskSummary || info.name + " · " + (STATE_LABELS[state] || state));
+          const avWrap = createEl("span", "engine-avatar-wrap");
+          const logo = createAgentLogo(id);
+          if (logo) avWrap.append(logo);
+          if (isCommander) avWrap.append(createEl("span", "engine-crown", "👑"));
+          avWrap.append(createEl("span", "engine-dot"));
+          chip.append(avWrap);
+          chip.append(createEl("span", "engine-name", info.name));
+          chip.addEventListener("click", () => {
+            if (app.commander !== id) void setCommander(id);
+          });
+          el.engineStrip.append(chip);
+        }
+      }
+
+      async function setCommander(engineId) {
+        if (!window.happy || !ENGINE_INFO[engineId]) return;
+        const prev = app.commander;
+        app.pendingCommander = engineId;
+        app.commander = engineId;
+        renderEngines(null);
+        el.cmdFeedback.dataset.status = "processing";
+        el.cmdFeedback.textContent = "正在切换总指挥为 " + engineName(engineId) + "…";
+        try {
+          const cmdId = newId();
+          await happy.kv.set("cmd/" + cmdId, {
+            id: cmdId,
+            action: "set_commander",
+            commander: engineId,
+            createdAt: new Date().toISOString(),
+            status: "queued"
+          });
+          app.commanderTracker?.stop?.();
+          app.commanderTracker = happy.kv.track("cmd/" + cmdId);
+          app.commanderTracker.subscribe((view) => {
+            const val = view?.value;
+            if (!val || typeof val !== "object") return;
+            if (val.status === "done") {
+              const target = ENGINE_INFO[val.commander] ? val.commander : engineId;
+              app.pendingCommander = null;
+              app.commander = target;
+              renderEngines(null);
+              el.cmdFeedback.dataset.status = "delivered";
+              el.cmdFeedback.textContent = "已选定总指挥：" + engineName(target);
+              app.commanderTracker?.stop?.();
+              app.commanderTracker = null;
+              setTimeout(() => {
+                if (el.cmdFeedback.textContent.startsWith("已选定总指挥")) {
+                  renderCmdFeedback();
+                }
+              }, 2200);
+            } else if (val.status === "error") {
+              app.pendingCommander = null;
+              app.commander = prev;
+              renderEngines(null);
+              showComposerError("切换总指挥失败：" + (val.error || "未知错误"));
+              app.commanderTracker?.stop?.();
+              app.commanderTracker = null;
+            }
+          });
+        } catch (err) {
+          app.pendingCommander = null;
+          app.commander = prev;
+          renderEngines(null);
+          showComposerError("切换总指挥失败：" + (err?.message || err));
+        }
+      }
+
+      function updateSyncStatus(status) {
+        const value = STATUS_LABELS[status] ? status : "offline";
+        el.syncBadge.dataset.status = value;
+        el.syncBadge.textContent = STATUS_LABELS[value] || String(status || "");
+      }
+
+      function onRooms(tracker) {
+        const value = tracker?.value;
+        if (!value && app.rooms.length > 0 && !tracker?.loaded) return;
+        const list = Array.isArray(value?.rooms) ? value.rooms : [];
+        app.rooms = list.filter((room) => room && typeof room.id === "string");
+        if (value) saveCache("rooms", value);
+
+        if (app.pendingRoomId) {
+          if (app.rooms.some((room) => room.id === app.pendingRoomId)) {
+            activateRoom(app.pendingRoomId);
+          } else {
+            renderHeader();
+            renderMentions();
+            renderComposerState();
+            renderRoomList();
+            return;
+          }
+        } else if (app.activeRoomId && !app.rooms.some((room) => room.id === app.activeRoomId)) {
+          app.activeRoomId = null;
+          app.messagesTracker?.stop?.();
+          app.messagesTracker = null;
+          const saved = loadActiveRoom();
+          const next = app.rooms.some((room) => room.id === saved) ? saved : app.rooms[0]?.id;
+          activateRoom(next || null);
+        } else if (!app.activeRoomId && app.rooms.length > 0) {
+          const saved = loadActiveRoom();
+          activateRoom(app.rooms.some((room) => room.id === saved) ? saved : app.rooms[0].id);
+        } else {
+          renderHeader();
+          renderMentions();
+          renderComposerState();
+        }
+        renderRoomList();
+      }
+
+      function waitForRoom(roomId) {
+        app.pendingRoomId = roomId;
+        if (app.pendingRoomTimer) clearTimeout(app.pendingRoomTimer);
+        app.pendingRoomTimer = setTimeout(() => {
+          if (app.pendingRoomId === roomId) app.pendingRoomId = null;
+        }, 15000);
+      }
+
+      function onAgents(tracker) {
+        if (tracker?.value) saveCache("agents", tracker.value);
+        renderEngines(tracker?.value);
+      }
+
+      function onMessages(tracker) {
+        if (!tracker?.loaded && !tracker?.value) {
+          if (app.messagesById.size === 0) {
+            el.timeline.replaceChildren(createEl("p", "timeline-empty", "正在加载房间消息…"));
+          }
+          return;
+        }
+        if (tracker?.value && app.activeRoomId) {
+          saveCache("room." + app.activeRoomId, tracker.value);
+        }
+        renderTimeline(tracker?.value || {});
+      }
+
+      function activateRoom(roomId) {
+        if (!roomId) {
+          app.activeRoomId = null;
+          app.messagesTracker?.stop?.();
+          app.messagesTracker = null;
+          app.messagesById = new Map();
+          el.timeline.replaceChildren(createEl("p", "timeline-empty", "请先选择一个房间。"));
+          renderHeader();
+          renderMentions();
+          renderComposerState();
+          renderRoomList();
+          return;
+        }
+
+        const room = app.rooms.find((item) => item.id === roomId);
+        if (!room) {
+          waitForRoom(roomId);
+          return;
+        }
+
+        const changed = app.activeRoomId !== roomId;
+        app.activeRoomId = roomId;
+        app.pendingRoomId = null;
+        if (app.pendingRoomTimer) {
+          clearTimeout(app.pendingRoomTimer);
+          app.pendingRoomTimer = null;
+        }
+        saveActiveRoom(roomId);
+        markSeen(roomId);
+
+        if (changed || !app.messagesTracker) {
+          const cached = loadCache("room." + roomId);
+          if (cached && Array.isArray(cached.messages)) {
+            renderTimeline(cached);
+          }
+          app.messagesTracker?.stop?.();
+          app.messagesTracker = happy.kv.track("rooms/" + roomId + "/messages");
+          app.messagesTracker.subscribe(onMessages);
+        }
+
+        renderHeader();
+        renderMentions();
+        renderComposerState();
+        renderRoomList();
+      }
+
+      function openDrawer() {
+        el.scrim.hidden = false;
+        el.drawer.hidden = false;
+        el.roomsBtn.setAttribute("aria-expanded", "true");
+        requestAnimationFrame(() => {
+          el.scrim.classList.add("show");
+          el.drawer.classList.add("open");
+        });
+      }
+
+      function closeDrawer() {
+        el.roomsBtn.setAttribute("aria-expanded", "false");
+        el.scrim.classList.remove("show");
+        el.drawer.classList.remove("open");
+        setTimeout(() => {
+          if (!el.drawer.classList.contains("open")) {
+            el.drawer.hidden = true;
+            el.scrim.hidden = true;
+          }
+        }, 230);
+      }
+
+      function showRoomForm(show) {
+        el.newRoomForm.hidden = !show;
+        if (show) {
+          el.createStatus.textContent = "";
+          el.createStatus.dataset.status = "";
+          el.roomNameInput.focus();
+        } else {
+          el.createStatus.textContent = "";
+          el.createStatus.dataset.status = "";
+        }
+      }
+
+      function setReply(message) {
+        app.reply = {
+          id: message.id,
+          sender: senderLabel(message),
+          content: String(message.content || "")
+        };
+        el.quoteText.textContent =
+          "回复 " + app.reply.sender + "：" + app.reply.content.replace(/\s+/g, " ").slice(0, 90);
+        el.quoteBar.hidden = false;
+        el.input.focus();
+      }
+
+      function clearReply() {
+        app.reply = null;
+        el.quoteBar.hidden = true;
+        el.quoteText.textContent = "";
+      }
+
+      function insertMention(alias) {
+        const token = "@" + alias + " ";
+        const start = el.input.selectionStart ?? el.input.value.length;
+        const end = el.input.selectionEnd ?? start;
+        const before = el.input.value.slice(0, start);
+        const needsSpace = before.length > 0 && !/\s$/.test(before);
+        const text = (needsSpace ? " " : "") + token;
+        if (typeof el.input.setRangeText === "function") {
+          el.input.setRangeText(text, start, end, "end");
+        } else {
+          el.input.value = before + text + el.input.value.slice(end);
+        }
+        el.input.focus();
+        autoGrow();
+      }
+
+      function autoGrow() {
+        el.input.style.height = "auto";
+        el.input.style.height = Math.min(el.input.scrollHeight || 42, 124) + "px";
+      }
+
+      function showComposerError(message) {
+        el.composerError.textContent = message ? String(message) : "";
+        el.composerError.hidden = !message;
+      }
+
+      function addPendingSend(cmdId, content, roomId) {
+        const item = {
+          cmdId,
+          content,
+          roomId,
+          status: "queued",
+          createdAt: Date.now(),
+          tracker: null,
+          timer: null
+        };
+        app.pendingSends.set(cmdId, item);
+        const tracker = happy.kv.track("cmd/" + cmdId);
+        item.tracker = tracker;
+        tracker.subscribe((view) => {
+          const value = view?.value;
+          if (!value || typeof value !== "object") return;
+          item.status = String(value.status || "");
+          if (item.status === "error") {
+            item.error = value.error || "派发失败";
+            showComposerError("指令失败：" + item.error);
+            item.timer = setTimeout(() => removePendingSend(cmdId), 6000);
+          } else if (item.status === "done") {
+            item.timer = setTimeout(() => removePendingSend(cmdId), 15000);
+          }
+          renderCmdFeedback();
+        });
+        renderCmdFeedback();
+      }
+
+      function removePendingSend(cmdId) {
+        const item = app.pendingSends.get(cmdId);
+        if (!item) return;
+        item.tracker?.stop?.();
+        if (item.timer) clearTimeout(item.timer);
+        app.pendingSends.delete(cmdId);
+        renderCmdFeedback();
+      }
+
+      function reconcilePendingSends(messages) {
+        if (!app.activeRoomId) return;
+        for (const [cmdId, item] of app.pendingSends) {
+          if (item.roomId !== app.activeRoomId) continue;
+          const found = messages.some(
+            (message) =>
+              message?.sender === "mobile" &&
+              String(message.content || "") === item.content &&
+              Date.parse(message.createdAt || "") >= item.createdAt - 120000
+          );
+          if (found) {
+            item.status = "delivered";
+            showComposerError("");
+            if (item.timer) clearTimeout(item.timer);
+            item.timer = setTimeout(() => removePendingSend(cmdId), 900);
+          }
+        }
+        renderCmdFeedback();
+      }
+
+      function renderCmdFeedback() {
+        let latest = null;
+        for (const item of app.pendingSends.values()) {
+          if (!latest || item.createdAt >= latest.createdAt) latest = item;
+        }
+        if (!latest) {
+          el.cmdFeedback.textContent = "";
+          el.cmdFeedback.dataset.status = "";
+          return;
+        }
+        el.cmdFeedback.dataset.status = latest.status || "queued";
+        const short = latest.cmdId.slice(0, 8);
+        const suffix = latest.status === "error" && latest.error ? "：" + latest.error : "";
+        const text =
+          latest.status === "queued"
+            ? "指令 " + short + " · 已排队"
+            : latest.status === "processing"
+              ? "指令 " + short + " · 正在派发…"
+              : latest.status === "done"
+                ? "指令 " + short + " · 已送达，等待房间消息…"
+                : latest.status === "delivered"
+                  ? "指令 " + short + " · 已送达"
+                  : latest.status === "error"
+                    ? "指令 " + short + " · 失败" + suffix
+                    : "指令 " + short + " · " + (latest.status || "处理中");
+        el.cmdFeedback.textContent = text;
+      }
+
+      function renderAttachments() {
+        el.attachStrip.replaceChildren();
+        if (!app.attachments.length) {
+          el.attachStrip.hidden = true;
+          return;
+        }
+        el.attachStrip.hidden = false;
+        app.attachments.forEach((item, index) => {
+          const box = createEl("div", "attach-thumb");
+          const img = document.createElement("img");
+          img.src = item.dataUrl;
+          img.alt = item.name || "图片";
+          const rm = createEl("button", "attach-remove", "×");
+          rm.type = "button";
+          rm.setAttribute("aria-label", "移除图片");
+          rm.addEventListener("click", () => {
+            app.attachments.splice(index, 1);
+            renderAttachments();
+            renderComposerState();
+          });
+          box.append(img, rm);
+          el.attachStrip.append(box);
+        });
+      }
+
+      function compressImageFile(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error("读取图片失败"));
+          reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error("解析图片失败"));
+            img.onload = () => {
+              const maxSide = 1024;
+              const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+              const w = Math.max(1, Math.round((img.width || 1) * scale));
+              const h = Math.max(1, Math.round((img.height || 1) * scale));
+              const canvas = document.createElement("canvas");
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext("2d");
+              ctx.drawImage(img, 0, 0, w, h);
+              let quality = 0.78;
+              let dataUrl = canvas.toDataURL("image/jpeg", quality);
+              while (dataUrl.length > 110000 && quality > 0.35) {
+                quality -= 0.12;
+                dataUrl = canvas.toDataURL("image/jpeg", quality);
+              }
+              resolve({
+                name: (file.name || "photo.jpg").replace(/\.[^.]+$/, "") + ".jpg",
+                mime: "image/jpeg",
+                dataUrl
+              });
+            };
+            img.src = String(reader.result || "");
+          };
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function handleImagePick(event) {
+        const files = Array.from(event.target?.files || []);
+        event.target.value = "";
+        if (!files.length) return;
+        showComposerError("");
+        for (const file of files) {
+          if (app.attachments.length >= 2) {
+            showComposerError("单条消息最多附带 2 张图片");
+            break;
+          }
+          try {
+            const compressed = await compressImageFile(file);
+            app.attachments.push(compressed);
+          } catch (err) {
+            showComposerError("图片处理失败：" + (err?.message || err));
+          }
+        }
+        renderAttachments();
+        renderComposerState();
+      }
+
+      async function sendMessage() {
+        if (!window.happy || !app.activeRoomId || app.sending) return;
+        const content = el.input.value.trim();
+        const attachments = app.attachments.slice();
+        if (!content && attachments.length === 0) return;
+
+        const cmdId = newId();
+        const finalContent = content || "（手机端发送了 " + attachments.length + " 张图片）";
+        const payload = {
+          id: cmdId,
+          action: "send",
+          roomId: app.activeRoomId,
+          content: finalContent,
+          replyToId: app.reply?.id || null,
+          attachments: attachments.length ? attachments : undefined,
+          createdAt: new Date().toISOString(),
+          status: "queued"
+        };
+
+        app.sending = true;
+        renderComposerState();
+        showComposerError("");
+        try {
+          await happy.kv.set("cmd/" + cmdId, payload);
+          el.input.value = "";
+          app.attachments = [];
+          renderAttachments();
+          autoGrow();
+          clearReply();
+          addPendingSend(cmdId, finalContent, payload.roomId);
+        } catch (err) {
+          showComposerError("发送失败：" + (err?.message || err));
+        } finally {
+          app.sending = false;
+          renderComposerState();
+        }
+      }
+
+      async function createRoom(event) {
+        event.preventDefault();
+        if (!window.happy) return;
+        const name = el.roomNameInput.value.trim();
+        const cwd = el.roomCwdInput.value.trim();
+        if (!name) {
+          el.createStatus.dataset.status = "error";
+          el.createStatus.textContent = "请填写房间名称";
+          return;
+        }
+
+        const cmdId = newId();
+        const payload = {
+          id: cmdId,
+          action: "create_room",
+          name,
+          cwd: cwd || null,
+          createdAt: new Date().toISOString(),
+          status: "queued"
+        };
+
+        el.createSubmit.disabled = true;
+        el.createStatus.dataset.status = "";
+        el.createStatus.textContent = "正在提交创建指令…";
+        try {
+          await happy.kv.set("cmd/" + cmdId, payload);
+          el.createStatus.textContent = "指令已排队，等待总指挥室创建…";
+          app.roomFormTracker?.stop?.();
+          app.roomFormTracker = happy.kv.track("cmd/" + cmdId);
+          app.roomFormTracker.subscribe((view) => {
+            const value = view?.value;
+            if (!value || typeof value !== "object") return;
+            if (value.status === "processing") {
+              el.createStatus.dataset.status = "";
+              el.createStatus.textContent = "总指挥室正在创建房间…";
+            } else if (value.status === "done" && value.roomId) {
+              el.createStatus.dataset.status = "done";
+              el.createStatus.textContent = "创建成功，正在切换…";
+              app.roomFormTracker?.stop?.();
+              app.roomFormTracker = null;
+              el.roomNameInput.value = "";
+              el.roomCwdInput.value = "";
+              el.newRoomForm.hidden = true;
+              waitForRoom(value.roomId);
+              closeDrawer();
+              if (app.rooms.some((room) => room.id === value.roomId)) {
+                activateRoom(value.roomId);
+              }
+            } else if (value.status === "error") {
+              el.createStatus.dataset.status = "error";
+              el.createStatus.textContent = "创建失败：" + (value.error || "未知错误");
+            }
+          });
+        } catch (err) {
+          el.createStatus.dataset.status = "error";
+          el.createStatus.textContent = "提交失败：" + (err?.message || err);
+        } finally {
+          el.createSubmit.disabled = false;
+        }
+      }
+
+      function bindUi() {
+        el.roomsBtn.addEventListener("click", () => {
+          if (el.drawer.classList.contains("open")) closeDrawer();
+          else openDrawer();
+        });
+        el.scrim.addEventListener("click", closeDrawer);
+        el.newRoomBtn.addEventListener("click", () => showRoomForm(el.newRoomForm.hidden));
+        el.createCancel.addEventListener("click", () => showRoomForm(false));
+        el.newRoomForm.addEventListener("submit", createRoom);
+        el.sendBtn.addEventListener("click", sendMessage);
+        el.quoteCancel.addEventListener("click", clearReply);
+        el.attachBtn.addEventListener("click", () => el.imageInput.click());
+        el.imageInput.addEventListener("change", handleImagePick);
+        const dismissKeyboard = (event) => {
+          if (document.activeElement === el.input && !event.target.closest?.(".composer")) {
+            el.input.blur();
+          }
+        };
+        el.timeline.addEventListener("pointerdown", dismissKeyboard, { passive: true });
+        el.timeline.addEventListener("touchmove", () => {
+          if (document.activeElement === el.input) el.input.blur();
+        }, { passive: true });
+        el.input.addEventListener("input", autoGrow);
+        el.input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            void sendMessage();
+          }
+        });
+        document.addEventListener("keydown", (event) => {
+          if (event.key === "Escape" && el.drawer.classList.contains("open")) closeDrawer();
+        });
+      }
+
+      function bindViewport() {
+        const vv = window.visualViewport;
+        let baselineHeight = Math.max(window.innerHeight || 0, vv?.height || 0);
+        const sync = () => {
+          const h = vv ? Math.round(vv.height) : window.innerHeight;
+          const top = vv ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+          if (h > baselineHeight) baselineHeight = h;
+          const kbOpen = baselineHeight - h > 110;
+          if (kbOpen) {
+            el.app.style.setProperty("--vv-height", h + "px");
+            el.app.style.setProperty("--vv-top", top + "px");
+            el.app.dataset.keyboard = "open";
+            requestAnimationFrame(scrollToBottom);
+          } else {
+            delete el.app.dataset.keyboard;
+            el.app.style.removeProperty("--vv-height");
+            el.app.style.removeProperty("--vv-top");
+            if (window.scrollY !== 0) window.scrollTo(0, 0);
+          }
+        };
+        sync();
+        if (vv) {
+          vv.addEventListener("resize", sync);
+          vv.addEventListener("scroll", sync);
+        }
+        window.addEventListener("resize", sync);
+        el.input.addEventListener("focus", () => {
+          setTimeout(sync, 80);
+          setTimeout(sync, 300);
+        });
+        el.input.addEventListener("blur", () => {
+          setTimeout(sync, 120);
+          setTimeout(sync, 350);
+        });
+      }
+
+      function hydrateFromCache() {
+        const cachedAgents = loadCache("agents");
+        if (cachedAgents) renderEngines(cachedAgents);
+
+        const cachedRooms = loadCache("rooms");
+        const list = Array.isArray(cachedRooms?.rooms) ? cachedRooms.rooms : [];
+        if (list.length > 0) {
+          app.rooms = list.filter((room) => room && typeof room.id === "string");
+          const saved = loadActiveRoom();
+          const initialId = app.rooms.some((r) => r.id === saved) ? saved : app.rooms[0]?.id;
+          if (initialId) {
+            app.activeRoomId = initialId;
+            renderHeader();
+            renderMentions();
+            renderRoomList();
+            const cachedMsgs = loadCache("room." + initialId);
+            if (cachedMsgs) renderTimeline(cachedMsgs);
+          }
+        }
+      }
+
+      function connectHappy() {
+        if (app.happyConnected) return;
+        if (!window.happy || !window.happy.kv || typeof window.happy.kv.track !== "function") {
+          updateSyncStatus("unavailable");
+          el.roomMeta.textContent = "Happy 数据接口不可用";
+          if (app.messagesById.size === 0) {
+            el.timeline.replaceChildren(
+              createEl("p", "timeline-empty", "请在 Happy App 内打开这个 Artifact。")
+            );
+          }
+          renderComposerState();
+          return;
+        }
+        app.happyConnected = true;
+
+        updateSyncStatus(happy.status || "connecting");
+        happy.onStatus(updateSyncStatus);
+
+        app.roomsTracker = happy.kv.track("rooms/index");
+        app.roomsTracker.subscribe(onRooms);
+        app.agentsTracker = happy.kv.track("state/agents");
+        app.agentsTracker.subscribe(onAgents);
+        const preRoom = app.activeRoomId || loadActiveRoom();
+        if (preRoom && !app.messagesTracker) {
+          app.activeRoomId = preRoom;
+          app.messagesTracker = happy.kv.track("rooms/" + preRoom + "/messages");
+          app.messagesTracker.subscribe(onMessages);
+        }
+        renderComposerState();
+      }
+
+      function init() {
+        bindUi();
+        bindViewport();
+        renderEngines(null);
+        hydrateFromCache();
+        updateSyncStatus("connecting");
+        renderComposerState();
+
+        window.__onHappyClientReady = () => connectHappy();
+        window.__onHappyClientError = () => connectHappy();
+        if (window.happy && window.happy.kv) {
+          connectHappy();
+        } else {
+          setTimeout(() => {
+            if (!app.happyConnected && (!window.happy || !window.happy.kv)) {
+              connectHappy();
+            }
+          }, 8000);
+        }
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>

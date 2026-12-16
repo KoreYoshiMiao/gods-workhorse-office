@@ -1064,18 +1064,18 @@ body.is-shell .launch-all-btn {
 
 .timeline-empty {
   margin: auto;
-  width: min(700px, 100%);
+  width: min(920px, 100%);
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
-  padding: 16px 8px;
+  gap: 16px;
+  padding: 20px 12px;
 }
 
 .timeline-empty h3 {
   margin: 0;
-  font-size: 19px;
+  font-size: 20px;
   font-weight: 700;
   color: var(--text-strong);
   letter-spacing: -0.01em;
@@ -1083,7 +1083,7 @@ body.is-shell .launch-all-btn {
 
 .timeline-empty p {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.65;
   color: var(--text-dim);
 }
@@ -1091,38 +1091,158 @@ body.is-shell .launch-all-btn {
 .hero-roster {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
+  gap: 14px;
   width: 100%;
-  margin-top: 6px;
+  margin-top: 8px;
+}
+
+.hero-roster:has(.hero-card:hover) .hero-card:not(:hover) {
+  opacity: 0.72;
+  filter: saturate(0.82);
+  transform: scale(0.985);
 }
 
 .hero-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 14px 8px 12px;
-  border-radius: 18px;
+  gap: 8px;
+  padding: 24px 10px 16px;
+  border-radius: 22px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text-strong);
   box-shadow: var(--card-shadow);
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.22s ease,
+    box-shadow 0.24s ease,
+    opacity 0.22s ease,
+    filter 0.22s ease;
 }
 
-.hero-card:hover {
-  transform: translateY(-5px);
-  border-color: color-mix(in srgb, var(--engine-color, var(--indigo)) 55%, transparent);
-  box-shadow: 0 14px 28px -12px color-mix(in srgb, var(--engine-color, var(--indigo)) 32%, transparent);
+/* 顶部打下的舞台聚光灯光柱 */
+.hero-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -10%;
+  right: -10%;
+  height: 82%;
+  pointer-events: none;
+  z-index: 0;
+  clip-path: polygon(38% 0%, 62% 0%, 96% 100%, 4% 100%);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--engine-color, var(--indigo)) 46%, #ffffff) 0%,
+    color-mix(in srgb, var(--engine-color, var(--indigo)) 22%, transparent) 52%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: scaleY(0.2);
+  transform-origin: top center;
+  transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 脚底舞台光环 */
+.hero-card::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 138px;
+  width: 112px;
+  height: 24px;
+  transform: translateX(-50%) scale(0.6);
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--engine-color, var(--indigo)) 42%, transparent) 0%,
+    color-mix(in srgb, var(--engine-color, var(--indigo)) 14%, transparent) 55%,
+    transparent 75%
+  );
+  opacity: 0;
+  transition: opacity 0.28s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.hero-lamp {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 34px;
+  height: 5px;
+  border-radius: 999px;
+  transform: translateX(-50%) scaleX(0.4);
+  background: color-mix(in srgb, var(--engine-color, var(--indigo)) 75%, #ffffff);
+  box-shadow: 0 0 14px 3px color-mix(in srgb, var(--engine-color, var(--indigo)) 65%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.hero-stage-wrap {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.28s ease;
+}
+
+.hero-card:hover,
+.hero-card:focus-visible {
+  transform: translateY(-7px) scale(1.03);
+  border-color: color-mix(in srgb, var(--engine-color, var(--indigo)) 65%, transparent);
+  box-shadow:
+    0 20px 36px -14px color-mix(in srgb, var(--engine-color, var(--indigo)) 42%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--engine-color, var(--indigo)) 25%, transparent);
+}
+
+.hero-card:hover::before,
+.hero-card:focus-visible::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+
+.hero-card:hover::after,
+.hero-card:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+
+.hero-card:hover .hero-lamp,
+.hero-card:focus-visible .hero-lamp {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+}
+
+.hero-card:hover .hero-stage-wrap,
+.hero-card:focus-visible .hero-stage-wrap {
+  filter: drop-shadow(0 10px 16px color-mix(in srgb, var(--engine-color, var(--indigo)) 38%, transparent));
+  animation: hero-stage-bounce 0.9s ease-in-out infinite;
+}
+
+@keyframes hero-stage-bounce {
+  0%, 100% { transform: translateY(0) scale(1.1) rotate(0deg); }
+  25% { transform: translateY(-7px) scale(1.13) rotate(-2deg); }
+  50% { transform: translateY(-2px) scale(1.11) rotate(0deg); }
+  75% { transform: translateY(-6px) scale(1.13) rotate(2deg); }
 }
 
 .hero-card strong {
-  font-size: 13px;
-  font-weight: 660;
+  position: relative;
+  z-index: 1;
+  font-size: 14px;
+  font-weight: 700;
 }
 
-.hero-card span {
-  font-size: 10.5px;
+.hero-card span:not(.hero-lamp):not(.hero-stage-wrap) {
+  position: relative;
+  z-index: 1;
+  font-size: 11px;
   color: var(--text-mute);
   white-space: nowrap;
   overflow: hidden;

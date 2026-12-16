@@ -517,6 +517,7 @@ function buildContentView(tabId) {
   };
   if (tabId === "gemini") {
     webPreferences.preload = path.join(__dirname, "preload-gemini.cjs");
+    webPreferences.backgroundThrottling = false;
   }
 
   const view = new WebContentsView({ webPreferences });

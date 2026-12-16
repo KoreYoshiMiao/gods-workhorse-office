@@ -64,7 +64,27 @@ const MIN_GENERATED_IMAGE_PX = 128;
 const LARGE_IMAGE_PX = 200;
 
 function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
+  const clamped = Math.max(0, Number(ms) || 0);
+  if (clamped === 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    const fallback = setTimeout(finish, clamped + 1500);
+    try {
+      chrome.runtime.sendMessage({ action: "bgSleep", ms: Math.min(clamped, 30000) }, () => {
+        void chrome.runtime.lastError;
+        clearTimeout(fallback);
+        finish();
+      });
+    } catch {
+      clearTimeout(fallback);
+      setTimeout(finish, clamped);
+    }
+  });
 }
 
 const PREFERRED_MODEL = ""; // Leave empty by default to respect user's currently selected Gemini model
@@ -206,29 +226,52 @@ async function doInject(prompt, requestId) {
   const timeoutMs = mode.extendedThinking ? 600_000 : 140_000;
   console.log(`[Gemini Bridge] Mode: ${mode.model}${mode.extendedThinking ? ' + Extended' : ''}, timeout: ${timeoutMs / 1000}s`);
 
-  // 2. Count existing response containers before sending
-  const initialCount = document.querySelectorAll(".response-container").length;
+  // 2. Count existing response containers & last text before sending
+  const initialContainers = getAllResponseContainers();
+  const initialCount = initialContainers.length;
+  const initialLastText = initialCount > 0 ? extractTextFromContainer(initialContainers[initialCount - 1]) : "";
 
   // 3. Paste prompt and fire the full event sequence expected by Gemini's editor.
   await setPromptText(inputEl, prompt);
   await sleep(500);
+
+  const hasStopButton = () => {
+    const btns = document.querySelectorAll(
+      'button[aria-label*="Stop"], button[aria-label*="停止"], button[aria-label*="Arrêter"], [data-test-id="stop-button"]'
+    );
+    return [...btns].some((b) => isVisibleElement(b));
+  };
+
+  const isSubmitted = () => {
+    if (!inputEl || !inputEl.isConnected) return true;
+    if (getAllResponseContainers().length > initialCount) return true;
+    if (hasStopButton()) return true;
+    const liveInput = findInput() || inputEl;
+    const cur = (liveInput.innerText || liveInput.value || "").trim();
+    return cur.length === 0 || cur.length < Math.min(prompt.trim().length, 10);
+  };
+
+  const waitForSubmission = async (waitMs) => {
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline) {
+      if (isSubmitted()) return true;
+      await sleep(200);
+    }
+    return isSubmitted();
+  };
 
   // 4. Wait until the bilingual Send button is enabled, then click it.
   const sendBtn = await waitForSendButton(inputEl, 5000);
   if (sendBtn) {
     console.log(`[Gemini Bridge] Clicking send button: aria="${sendBtn.getAttribute("aria-label") || ""}"`);
     triggerRealClick(sendBtn);
-    await sleep(600);
+    await waitForSubmission(3000);
   }
 
-  const isInputStillFilled = () => {
-    const cur = (inputEl.innerText || inputEl.value || "").trim();
-    return cur.length > 0 && cur.length >= Math.min(prompt.trim().length, 10);
-  };
-
-  if (!sendBtn || isInputStillFilled()) {
+  if (!isSubmitted()) {
     console.log("[Gemini Bridge] Input still filled after click, trying Enter key fallback");
-    inputEl.focus();
+    const liveInput = findInput() || inputEl;
+    liveInput.focus();
     const enterInit = {
       key: "Enter",
       code: "Enter",
@@ -237,26 +280,26 @@ async function doInject(prompt, requestId) {
       bubbles: true,
       cancelable: true,
     };
-    inputEl.dispatchEvent(new KeyboardEvent("keydown", enterInit));
-    inputEl.dispatchEvent(new KeyboardEvent("keypress", enterInit));
-    inputEl.dispatchEvent(new KeyboardEvent("keyup", enterInit));
-    await sleep(600);
+    liveInput.dispatchEvent(new KeyboardEvent("keydown", enterInit));
+    liveInput.dispatchEvent(new KeyboardEvent("keypress", enterInit));
+    liveInput.dispatchEvent(new KeyboardEvent("keyup", enterInit));
+    await waitForSubmission(2000);
 
-    if (isInputStillFilled()) {
-      const retryBtn = findSendButton(inputEl);
+    if (!isSubmitted()) {
+      const retryBtn = findSendButton(liveInput);
       if (retryBtn) {
         triggerRealClick(retryBtn);
-        await sleep(600);
+        await waitForSubmission(2000);
       }
     }
   }
 
-  if (isInputStillFilled()) {
+  if (!isSubmitted()) {
     throw new Error(`Prompt was not submitted. Buttons in composer: ${describeComposerButtons(inputEl)}`);
   }
 
   // 5. Wait for new response container to appear and stabilize
-  const result = await waitForNewResponse(initialCount, timeoutMs);
+  const result = await waitForNewResponse(initialCount, timeoutMs, initialLastText);
   const text = result?.text || "";
   const images = Array.isArray(result?.images) ? result.images : [];
   if (!text && images.length === 0) {
@@ -568,24 +611,59 @@ function getLoadingImageElements(container) {
   });
 }
 
+function getAllResponseContainers() {
+  const selectors = [
+    "model-response",
+    ".response-container",
+    "[data-test-id='model-response']",
+    "message-content",
+  ];
+  for (const sel of selectors) {
+    const found = document.querySelectorAll(sel);
+    if (found.length > 0) return [...found];
+  }
+  return [];
+}
+
 function cleanExtractedText(raw) {
   const t = String(raw || "").trim();
   if (!t) return "";
   if (/^Gemini\s*(?:说|said)[:：]?$/i.test(t)) return "";
-  return t.replace(/^Gemini\s*(?:说|said)[:：]?\s*\n+/i, "").trim();
+  const stripped = t.replace(/^Gemini\s*(?:说|said)[:：]?\s*\n+/i, "").trim();
+  if (/^(?:显示思路|隐藏思路|思考中|正在思考|思考过程|Show thinking|Hide thinking|Thinking)[\s.…·]*$/i.test(stripped)) {
+    return "";
+  }
+  return stripped;
 }
 
 function extractTextFromContainer(container) {
   if (!container) return "";
-  const markdown = container.querySelector("message-content .markdown, .model-response-text .markdown");
-  if (markdown) {
-    const text = cleanExtractedText(markdown.innerText);
-    if (text) return text;
+  const innerSelectors = [
+    "message-content .markdown",
+    ".model-response-text .markdown",
+    ".markdown",
+    "message-content",
+    ".model-response-text",
+    ".response-container-content",
+  ];
+  for (const sel of innerSelectors) {
+    const el = container.querySelector(sel);
+    if (el) {
+      const text = cleanExtractedText(el.innerText || el.textContent);
+      if (text) return text;
+    }
   }
-  const content = container.querySelector(".response-container-content");
-  if (content) {
-    const text = cleanExtractedText(content.innerText);
-    if (text) return text;
+  try {
+    const clone = container.cloneNode(true);
+    clone
+      .querySelectorAll(
+        "button, mat-icon, message-actions, .response-actions, model-thoughts, .thoughts-container, [data-test-id*='thought'], script, style"
+      )
+      .forEach((n) => n.remove());
+    const fallback = cleanExtractedText(clone.innerText || clone.textContent);
+    if (fallback) return fallback;
+  } catch {
+    // Ignore clone fallback errors
   }
   return "";
 }
@@ -694,20 +772,18 @@ async function serializeCandidateImages(container) {
   return results;
 }
 
-async function waitForNewResponse(initialCount, timeoutMs) {
+async function waitForNewResponse(initialCount, timeoutMs, initialLastText = "") {
   return new Promise((resolve) => {
-    let stableTimer = null;
-    let overallTimer = null;
     let settled = false;
     let lastSignature = "";
+    let lastChangeAt = 0;
+    const startedAt = Date.now();
     const boundImgs = new WeakSet();
 
     const finish = async (latest) => {
       if (settled) return;
       settled = true;
       obs.disconnect();
-      if (stableTimer) clearTimeout(stableTimer);
-      if (overallTimer) clearTimeout(overallTimer);
 
       const target = latest || getLatestContainer();
       const text = extractTextFromContainer(target) || extractLatestResponseTextFallback();
@@ -716,31 +792,33 @@ async function waitForNewResponse(initialCount, timeoutMs) {
     };
 
     const getLatestContainer = () => {
-      const containers = document.querySelectorAll(".response-container");
-      if (containers.length <= initialCount) return null;
-      return containers[containers.length - 1];
+      const containers = getAllResponseContainers();
+      if (containers.length > initialCount) {
+        return containers[containers.length - 1];
+      }
+      if (containers.length > 0 && initialLastText) {
+        const tail = containers[containers.length - 1];
+        const tailText = extractTextFromContainer(tail);
+        if (tailText && tailText !== initialLastText) return tail;
+      }
+      if (containers.length > 0 && !initialLastText) {
+        const tail = containers[containers.length - 1];
+        if (extractTextFromContainer(tail)) return tail;
+      }
+      return null;
     };
 
-    const scheduleStableCheck = (latest, delayMs) => {
-      if (stableTimer) clearTimeout(stableTimer);
-      stableTimer = setTimeout(() => {
-        if (settled) return;
-        const currentLatest = getLatestContainer() || latest;
-        const loadingImgs = getLoadingImageElements(currentLatest);
-        const hasPendingGenImg =
-          Boolean(currentLatest?.querySelector("generated-image, single-image, [data-test-id*='generated-image']")) &&
-          getCandidateImageElements(currentLatest).length === 0;
-        const hasLoader = Boolean(
-          currentLatest?.querySelector("[aria-busy='true'], mat-progress-spinner, .loading-indicator, processing-state")
-        );
-        const stillGenerating = Boolean(findStopButton()) || loadingImgs.length > 0 || hasPendingGenImg || hasLoader;
-
-        if (stillGenerating) {
-          scheduleStableCheck(currentLatest, 1500);
-          return;
-        }
-        void finish(currentLatest);
-      }, delayMs);
+    const isStillGenerating = (latest) => {
+      const loadingImgs = getLoadingImageElements(latest);
+      const hasPendingGenImg =
+        Boolean(latest?.querySelector("generated-image, single-image, [data-test-id*='generated-image']")) &&
+        getCandidateImageElements(latest).length === 0;
+      const hasLoader = [
+        ...(latest?.querySelectorAll(
+          "[aria-busy='true'], mat-progress-spinner, .loading-indicator, processing-state"
+        ) || []),
+      ].some((el) => isVisibleElement(el));
+      return Boolean(findStopButton()) || loadingImgs.length > 0 || hasPendingGenImg || hasLoader;
     };
 
     const checkMutations = () => {
@@ -770,7 +848,7 @@ async function waitForNewResponse(initialCount, timeoutMs) {
       const signature = `${text}\u0000${imgSig}\u0000loading=${loadingImgs.length}`;
       if (signature !== lastSignature) {
         lastSignature = signature;
-        scheduleStableCheck(latest, 3000);
+        lastChangeAt = Date.now();
       }
     };
 
@@ -783,14 +861,38 @@ async function waitForNewResponse(initialCount, timeoutMs) {
       attributeFilter: ["src", "srcset"]
     });
 
-    overallTimer = setTimeout(() => {
-      void finish(getLatestContainer());
-    }, timeoutMs);
+    // Unthrottled Service Worker-backed poll loop so hidden/occluded Chrome
+    // windows finish in ~3s instead of waiting for Chrome's 60s timer throttle.
+    void (async () => {
+      while (!settled) {
+        checkMutations();
+        const latest = getLatestContainer();
+        const now = Date.now();
+        const hasPayload =
+          Boolean(latest && extractTextFromContainer(latest)) ||
+          Boolean(latest && getCandidateImageElements(latest).length > 0);
+        if (
+          latest &&
+          hasPayload &&
+          lastChangeAt > 0 &&
+          now - lastChangeAt >= 2600 &&
+          !isStillGenerating(latest)
+        ) {
+          await finish(latest);
+          return;
+        }
+        if (now - startedAt >= timeoutMs) {
+          await finish(latest);
+          return;
+        }
+        await sleep(800);
+      }
+    })();
   });
 }
 
 function extractLatestResponseTextFallback() {
-  const containers = document.querySelectorAll(".response-container");
+  const containers = getAllResponseContainers();
   if (containers.length > 0) {
     const text = extractTextFromContainer(containers[containers.length - 1]);
     if (text) return text;
