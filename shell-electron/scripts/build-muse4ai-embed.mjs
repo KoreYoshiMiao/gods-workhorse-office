@@ -126,16 +126,39 @@ function checkJavaScript(source, label) {
   }
 }
 
-function patchRenderer() {
+function patchRenderer(desktopDir) {
   const assetDir = path.join(rendererOutDir, "assets");
-  const marker = "Object.assign(Object.create(null),";
-  const candidates = fs.existsSync(assetDir)
+  const indexFiles = fs.existsSync(assetDir)
     ? fs
         .readdirSync(assetDir, { withFileTypes: true })
         .filter((entry) => entry.isFile() && /^index-.*\.js$/.test(entry.name))
         .map((entry) => path.join(assetDir, entry.name))
-        .filter((file) => fs.readFileSync(file, "utf8").includes(marker))
     : [];
+
+  const nativeZhCatalog =
+    desktopDir && fs.existsSync(path.join(desktopDir, "src", "shared", "i18n", "catalog", "zh", "ui.ts"));
+  const nativeZhBundle = indexFiles.find((file) => {
+    const text = fs.readFileSync(file, "utf8");
+    return text.includes("简体中文") && (text.includes("zh-Hans") || text.includes('"zh"'));
+  });
+  if (nativeZhCatalog || nativeZhBundle) {
+    const target = nativeZhBundle || indexFiles[0] || path.join(rendererOutDir, "index.html");
+    if (target.endsWith(".js")) {
+      checkJavaScript(fs.readFileSync(target, "utf8"), "upstream native-zh renderer bundle");
+    }
+    return {
+      mode: "native-zh",
+      target: path.relative(embeddedRoot, target).replaceAll("\\", "/"),
+      dictionaryEntries: 0,
+      translatedEntries: 0,
+      missing: 0,
+      mismatched: 0,
+      languageLabelPatches: 0,
+    };
+  }
+
+  const marker = "Object.assign(Object.create(null),";
+  const candidates = indexFiles.filter((file) => fs.readFileSync(file, "utf8").includes(marker));
   if (candidates.length !== 1) {
     throw new Error(`Expected exactly one renderer dictionary bundle, found ${candidates.length}.`);
   }
@@ -319,7 +342,7 @@ async function main() {
   await buildMainAndPreload(desktopDir);
   buildRenderer(desktopDir);
   patchRendererHtml();
-  const translation = patchRenderer();
+  const translation = patchRenderer(desktopDir);
 
   let commit = "unknown";
   try {
@@ -332,6 +355,7 @@ async function main() {
     upstream: "https://github.com/andrew-babo/muse4ai",
     commit,
     builtAt: new Date().toISOString(),
+    localizationMode: translation.mode || "legacy-zh-patch",
     dictionaryEntries: translation.dictionaryEntries,
     translatedEntries: translation.translatedEntries,
     missingTranslations: translation.missing,
@@ -342,10 +366,14 @@ async function main() {
   fs.writeFileSync(path.join(embeddedRoot, "meta.json"), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 
   console.log("[muse4ai] build complete");
-  console.log(
-    `[muse4ai] translated ${translation.translatedEntries}/${translation.dictionaryEntries} dictionary entries; ` +
-      `${translation.languageLabelPatches} language label(s); node --check passed`,
-  );
+  if (translation.mode === "native-zh") {
+    console.log("[muse4ai] upstream natively includes Simplified Chinese (zh); skipped legacy dictionary patch; node --check passed");
+  } else {
+    console.log(
+      `[muse4ai] translated ${translation.translatedEntries}/${translation.dictionaryEntries} dictionary entries; ` +
+        `${translation.languageLabelPatches} language label(s); node --check passed`,
+    );
+  }
   console.log(`[muse4ai] output: ${embeddedRoot}`);
 }
 
