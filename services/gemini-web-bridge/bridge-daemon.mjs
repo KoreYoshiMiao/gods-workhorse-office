@@ -11,8 +11,12 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import WebSocket, { WebSocketServer } from "ws";
+
+const require = createRequire(import.meta.url);
+const WebSocket = require("ws");
+const WebSocketServer = WebSocket.WebSocketServer || WebSocket.Server;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
