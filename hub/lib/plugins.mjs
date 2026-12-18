@@ -495,7 +495,7 @@ export class PluginService {
     if (!this.cospanInfo.available) {
       return {
         available: false,
-        engines: { codex: false, dsh: false, agy: false },
+        engines: { codex: false, claude: false, dsh: false, agy: false },
         version: null,
       };
     }
@@ -520,14 +520,14 @@ export class PluginService {
         }
       }
 
-      const engines = { codex: false, dsh: false, agy: false };
+      const engines = { codex: false, claude: false, dsh: false, agy: false };
       let version = null;
       if (parsed?.targets) {
         for (const id of Object.keys(engines)) {
           const target = parsed.targets[id];
           engines[id] = Boolean(target?.installed && target?.driverReady !== false);
         }
-        version = parsed.targets.codex?.version || parsed.targets.agy?.version || null;
+        version = parsed.targets.codex?.version || parsed.targets.claude?.version || parsed.targets.agy?.version || null;
       }
 
       const value = {
@@ -789,11 +789,11 @@ export class PluginService {
         name: "cospan 跨引擎调度",
         category: "Orchestration",
         description:
-          "点对点调度 codex / dsh / agy，严格 @ 路由，不向无关引擎广播。",
+          "点对点调度 codex / claude / dsh / agy，严格 @ 路由，不向无关引擎广播。",
         installed: cospan.available,
         running: cospan.available,
         statusText: cospan.available
-          ? `就绪 · ${["agy", "codex", "dsh"].filter((id) => cospan.engines?.[id]).join(" / ") || "未检测到引擎"}`
+          ? `就绪 · ${["agy", "claude", "codex", "dsh"].filter((id) => cospan.engines?.[id]).join(" / ") || "未检测到引擎"}`
           : "未安装",
         version: cospan.version,
         actions: [
@@ -1553,7 +1553,7 @@ export class PluginService {
 
     // 4. Refresh cospan status
     const cospan = await this.getCospanStatus({ force: true });
-    const readyEngines = ["agy", "codex", "dsh"].filter((k) => cospan.engines?.[k]);
+    const readyEngines = ["agy", "claude", "codex", "dsh"].filter((k) => cospan.engines?.[k]);
     actions.push({
       id: "cospan",
       name: "cospan 跨引擎调度",

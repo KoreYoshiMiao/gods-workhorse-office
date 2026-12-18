@@ -97,7 +97,7 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.content) {
     console.error(
-      'Usage: node scripts/office-dispatch.mjs [--from agy|codex|dsh|claude] [--room "房间名"] [--create] [--cwd path] "@dsh 你的任务"'
+      'Usage: node scripts/office-dispatch.mjs [--from agy|codex|dsh|claude] [--room "房间名"] [--create] [--cwd path] "@claude/@dsh 你的任务"'
     );
     process.exit(2);
   }

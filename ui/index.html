@@ -114,6 +114,10 @@
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
               <span>浅色</span>
             </button>
+            <button class="theme-btn" type="button" data-theme-mode="paper" title="纸墨杂志风">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+              <span>纸墨</span>
+            </button>
             <button class="theme-btn" type="button" data-theme-mode="system" title="跟随系统主题">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
               <span>系统</span>
@@ -150,7 +154,7 @@
             </div>
 
             <div class="member-block">
-              <div class="block-title"><span>房间引擎</span><span class="muted" id="member-count">0/5</span></div>
+              <div class="block-title"><span>房间引擎</span><span class="muted" id="member-count">0/6</span></div>
               <div class="member-pills" id="member-pills"></div>
             </div>
           </aside>
@@ -175,7 +179,14 @@
                 <button class="icon-btn" id="quote-cancel" type="button" aria-label="取消引用">×</button>
               </div>
 
-              <div class="quick-mentions" id="quick-mentions" aria-label="快速 @"></div>
+              <div class="composer-toolbar">
+                <div class="quick-mentions" id="quick-mentions" aria-label="快速 @"></div>
+                <div class="dispatch-mode-switch" id="dispatch-mode-switch" role="group" aria-label="派单模式">
+                  <button class="mode-btn is-active" type="button" data-dispatch-mode="act" title="执行模式：直接改代码并跑验证">⚡ <span>执行</span></button>
+                  <button class="mode-btn" type="button" data-dispatch-mode="plan" title="规划模式：只读分析与方案拆解">📋 <span>规划</span></button>
+                  <button class="mode-btn" type="button" data-dispatch-mode="chat" title="对话模式：轻量问答不改文件">💬 <span>对话</span></button>
+                </div>
+              </div>
 
               <div class="composer-box">
                 <textarea id="composer-input" class="composer-input" rows="1" spellcheck="false"

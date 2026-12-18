@@ -42,6 +42,7 @@ const TABS = {
 const THEME_STORAGE_KEY = "agenthub-theme-mode";
 const LANG_STORAGE_KEY = "agenthub-ui-lang";
 const RAIL_STORAGE_KEY = "agenthub-rail-mode";
+const DISPATCH_MODE_STORAGE_KEY = "agenthub-dispatch-mode";
 const themeMedia = window.matchMedia?.("(prefers-color-scheme: dark)") || null;
 
 const UI_I18N = {
@@ -68,6 +69,7 @@ const UI_I18N = {
     privacyBtn: "隐私扫描",
     privacyShort: "扫描",
     themeLight: "浅色",
+    themePaper: "纸墨",
     themeSystem: "系统",
     themeDark: "深色",
     newRoom: "新建房间",
@@ -126,6 +128,7 @@ const UI_I18N = {
     privacyBtn: "Privacy Scan",
     privacyShort: "Scan",
     themeLight: "Light",
+    themePaper: "Paper",
     themeSystem: "Auto",
     themeDark: "Dark",
     newRoom: "New Room",
@@ -167,7 +170,7 @@ const UI_I18N = {
 };
 
 const MENTION_MATCH_RE =
-  /[@＠](codex|dsh|deepseek|大肥鱼|agy|antigravity|anti-gravity|反重力|gemini_web|网页gemini|哈基米|gemini|muse-ops|muse|小缪)(?![A-Za-z0-9_-])/gi;
+  /[@＠](codex|claude-code|claude|cc|克劳德|dsh|deepseek|大肥鱼|agy|antigravity|anti-gravity|反重力|gemini_web|网页gemini|哈基米|gemini|muse-ops|muse|小缪)(?![A-Za-z0-9_-])/gi;
 
 const api = createApiClient();
 
@@ -206,6 +209,32 @@ let resizeRaf = 0;
 let currentThemeMode = "light";
 let currentLang = "zh";
 let currentRailMode = "auto";
+let currentDispatchMode = "act";
+
+function readSavedDispatchMode() {
+  try {
+    const saved = localStorage.getItem(DISPATCH_MODE_STORAGE_KEY);
+    if (saved === "act" || saved === "plan" || saved === "chat") return saved;
+  } catch {
+    // ignore storage restrictions
+  }
+  return "act";
+}
+
+function applyDispatchMode(mode, persist = true) {
+  const next = mode === "plan" || mode === "chat" ? mode : "act";
+  currentDispatchMode = next;
+  if (persist) {
+    try {
+      localStorage.setItem(DISPATCH_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+  document.querySelectorAll("#dispatch-mode-switch .mode-btn").forEach((btn) => {
+    btn.classList.toggle("is-active", btn.dataset.dispatchMode === next);
+  });
+}
 let railCollapseTimer = 0;
 
 function readSavedRailMode() {
@@ -319,6 +348,7 @@ function applyLang(lang, persist = true) {
   setSpan("#btn-privacy .rail-action-short", dict.privacyShort);
   updateRailPinButton();
   setSpan('#theme-switch [data-theme-mode="light"] span', dict.themeLight);
+  setSpan('#theme-switch [data-theme-mode="paper"] span', dict.themePaper);
   setSpan('#theme-switch [data-theme-mode="system"] span', dict.themeSystem);
   setSpan('#theme-switch [data-theme-mode="dark"] span', dict.themeDark);
   setSpan(".room-list-head span:first-child", dict.roomsHead);
@@ -373,7 +403,7 @@ function applyLang(lang, persist = true) {
 function readSavedThemeMode() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === "light" || saved === "dark" || saved === "system") return saved;
+    if (saved === "light" || saved === "paper" || saved === "dark" || saved === "system") return saved;
   } catch {
     // ignore storage restrictions
   }
@@ -382,12 +412,13 @@ function readSavedThemeMode() {
 
 function resolveTheme(mode) {
   if (mode === "dark") return "dark";
+  if (mode === "paper") return "paper";
   if (mode === "light") return "light";
   return themeMedia?.matches ? "dark" : "light";
 }
 
 function applyTheme(mode, persist = true) {
-  const nextMode = mode === "dark" || mode === "system" ? mode : "light";
+  const nextMode = mode === "dark" || mode === "paper" || mode === "system" ? mode : "light";
   currentThemeMode = nextMode;
   if (persist) {
     try {
@@ -397,18 +428,21 @@ function applyTheme(mode, persist = true) {
     }
   }
   const resolved = resolveTheme(nextMode);
+  const hostTheme = resolved === "dark" ? "dark" : "light";
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.themeMode = nextMode;
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", resolved === "dark" ? "#111422" : "#F7F8FC");
+  if (metaTheme) {
+    metaTheme.setAttribute("content", resolved === "dark" ? "#111422" : resolved === "paper" ? "#F7F6F0" : "#F7F8FC");
+  }
   document.querySelectorAll("#theme-switch .theme-btn").forEach((btn) => {
     btn.classList.toggle("is-active", btn.dataset.themeMode === nextMode);
   });
-  shell?.setTheme(resolved);
+  shell?.setTheme(hostTheme);
   fetch("/api/theme", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ theme: resolved })
+    body: JSON.stringify({ theme: hostTheme })
   }).catch(() => {});
 }
 
@@ -672,7 +706,7 @@ function renderStatusMascots() {
 function updateCommanderBadge() {
   const badge = document.getElementById("commander-badge");
   if (!badge) return;
-  const commander = getEngine(state.agentSnapshot?.commander) || ENGINES[3];
+  const commander = getEngine(state.agentSnapshot?.commander) || getEngine("agy") || ENGINES[0];
   const disp = engineDisplay(commander, currentLang);
   const st = liveStateOf(commander.id);
   const prefix = currentLang === "en" ? "Lead" : "总指挥";
@@ -907,7 +941,7 @@ function renderRoomDetails() {
   if (!room) {
     if (nameEl) nameEl.textContent = "新建房间开始协作";
     if (cwdEl) cwdEl.value = "";
-    if (countEl) countEl.textContent = "0/5";
+    if (countEl) countEl.textContent = `0/${ENGINES.length}`;
     if (pillsEl) pillsEl.innerHTML = "";
     if (stripEl) stripEl.innerHTML = "";
     if (quickEl) quickEl.innerHTML = "";
@@ -917,7 +951,7 @@ function renderRoomDetails() {
   const rawRoomName = String(room.name || "").replace(/^🧭\s*/, "");
   if (nameEl) nameEl.textContent = currentLang === "en" && rawRoomName === "主调度室" ? "Main Command Room" : rawRoomName;
   if (cwdEl && document.activeElement !== cwdEl) cwdEl.value = room.cwd || "";
-  if (countEl) countEl.textContent = `${room.members.length}/5`;
+  if (countEl) countEl.textContent = `${room.members.length}/${ENGINES.length}`;
 
   if (pillsEl) {
     pillsEl.innerHTML = ENGINES.map((engine) => {
@@ -1566,7 +1600,7 @@ async function sendMessage() {
   try {
     await api(`/api/rooms/${encodeURIComponent(room.id)}/send`, {
       method: "POST",
-      body: { content, ...(replyToId ? { replyToId } : {}) }
+      body: { content, mode: currentDispatchMode, ...(replyToId ? { replyToId } : {}) }
     });
   } catch (err) {
     showToast(`派单失败：${err.message}`, "error");
@@ -1815,6 +1849,11 @@ function bindEvents() {
   document.querySelectorAll("#theme-switch .theme-btn").forEach((btn) => {
     btn.addEventListener("click", () => applyTheme(btn.dataset.themeMode, true));
   });
+
+  document.querySelectorAll("#dispatch-mode-switch .mode-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyDispatchMode(btn.dataset.dispatchMode, true));
+  });
+  applyDispatchMode(readSavedDispatchMode(), false);
 
   document.getElementById("btn-lang")?.addEventListener("click", () => {
     applyLang(currentLang === "zh" ? "en" : "zh", true);

@@ -422,9 +422,10 @@ export function applyHealthUi(health, agentSnapshot, lang = "zh") {
   else if (proc.muse4ai || muse.online) setNavDot("muse4ai", "ok");
   else setNavDot("muse4ai", "off");
 
+  const totalCount = Object.keys(cospan.engines || {}).length || 4;
   const readyCount = Object.values(cospan.engines || {}).filter(Boolean).length;
   if (cospan.available) {
-    setSvc("svc-cospan", readyCount > 0 ? "ok" : "warn", `cospan ${readyCount}/3`);
+    setSvc("svc-cospan", readyCount > 0 ? "ok" : "warn", `cospan ${readyCount}/${totalCount}`);
   } else {
     setSvc("svc-cospan", "warn", en ? "cospan Missing" : "cospan 未就绪");
   }

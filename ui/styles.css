@@ -1090,8 +1090,8 @@ body.is-shell .launch-all-btn {
 
 .hero-roster {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
   width: 100%;
   margin-top: 8px;
 }
@@ -1489,12 +1489,63 @@ body.is-shell .launch-all-btn {
 .quote-body strong { font-size: 10.5px; color: var(--badge-warn-fg); }
 .quote-body span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
 
+.composer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
 .quick-mentions {
   display: flex;
   gap: 6px;
-  margin-bottom: 8px;
   overflow-x: auto;
   scrollbar-width: none;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dispatch-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+}
+
+.dispatch-mode-switch .mode-btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.dispatch-mode-switch .mode-btn:hover {
+  color: var(--text-strong);
+  background: var(--hover);
+}
+
+.dispatch-mode-switch .mode-btn.is-active {
+  background: var(--primary-grad);
+  color: #fff;
+}
+
+:root[data-theme="paper"] .dispatch-mode-switch .mode-btn.is-active {
+  background: #282e27;
+  color: #fafaf7;
 }
 
 .quick-mentions::-webkit-scrollbar { display: none; }
@@ -2201,8 +2252,12 @@ body.rail-auto:not(.rail-expanded) .update-badge-dot {
 @keyframes dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @keyframes msg-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .hero-roster { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .hero-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 780px) {
@@ -2211,4 +2266,186 @@ body.rail-auto:not(.rail-expanded) .update-badge-dot {
   .nav-tab { grid-template-columns: 1fr; justify-items: center; }
   .command-grid { grid-template-columns: 1fr; }
   .room-rail { display: none; }
+}
+
+/* ==========================================================================
+   Paper Ink Editorial Theme (Sharkode-inspired warm paper, serif titles &
+   restrained prism-orbit + holographic foil micro-interactions)
+   ========================================================================== */
+
+@property --rim-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes paper-button-orbit {
+  to { --rim-angle: 360deg; }
+}
+
+@keyframes paper-foil-glide {
+  0% { background-position: 140% center; }
+  100% { background-position: -40% center; }
+}
+
+:root[data-theme="paper"] {
+  --bg: #f7f6f0;
+  --bg-deep: #ecece3;
+  --bg-glow: none;
+  --rail: #f3f2eb;
+  --rail-2: #efefe7;
+  --surface: #fffefa;
+  --surface-2: #efefe7;
+  --topbar-bg: rgba(247, 246, 240, 0.94);
+  --hover: rgba(40, 46, 39, 0.06);
+  --active: #efefe7;
+  --active-border: #aeb4a5;
+  --line: #d4d6cb;
+  --line-strong: #b6beae;
+  --text: #161b18;
+  --text-strong: #111613;
+  --text-dim: #4c564d;
+  --text-mute: #6b746a;
+  --cyan: #226348;
+  --indigo: #282e27;
+  --emerald: #226348;
+  --amber: #9a6112;
+  --rose: #b43c3c;
+  --pink: #8c4a6b;
+  --primary-grad: linear-gradient(135deg, #282e27, #1c211d);
+  --primary-grad-hover: linear-gradient(135deg, #323931, #242a25);
+  --shadow: 0 14px 36px -19px rgba(38, 52, 35, 0.32);
+  --card-shadow: 0 8px 22px -14px rgba(38, 52, 35, 0.18);
+  --bubble-user: #efefe7;
+  --bubble-user-border: #b6beae;
+  --bubble-sys: #f3f2eb;
+  --bubble-sys-border: #c5c8bd;
+  --code-bg: #efefe7;
+  --code-fg: #1c211d;
+  --inline-code-bg: rgba(40, 46, 39, 0.08);
+  --inline-code-fg: #226348;
+  --badge-ok-bg: rgba(34, 99, 72, 0.1);
+  --badge-ok-fg: #1d5840;
+  --badge-warn-bg: rgba(154, 97, 18, 0.12);
+  --badge-warn-fg: #8c550d;
+  --badge-busy-bg: rgba(40, 46, 39, 0.1);
+  --badge-busy-fg: #282e27;
+  --badge-bad-bg: rgba(180, 60, 60, 0.1);
+  --badge-bad-fg: #a12f2f;
+  --backdrop: rgba(22, 27, 24, 0.32);
+  --avatar-bg: #efefe7;
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", Georgia, serif;
+}
+
+:root[data-theme="paper"] .topbar-title h1,
+:root[data-theme="paper"] .room-header h2,
+:root[data-theme="paper"] .empty-hero h2,
+:root[data-theme="paper"] .hero-card strong,
+:root[data-theme="paper"] .plugins-head h2,
+:root[data-theme="paper"] .modal-head h2 {
+  font-family: var(--serif);
+  font-weight: 560;
+  letter-spacing: -0.04em;
+}
+
+:root[data-theme="paper"] .theme-btn.is-active {
+  background: #282e27;
+  color: #fafaf7;
+  box-shadow: none;
+}
+
+:root[data-theme="paper"] .btn-send,
+:root[data-theme="paper"] .commander-badge {
+  position: relative;
+  isolation: isolate;
+}
+
+:root[data-theme="paper"] .btn-send {
+  background: #171a1b;
+  color: #fafaf7;
+  border: 1px solid #565b5c;
+  box-shadow: 0 0 8px rgba(181, 178, 211, 0.24);
+  transition: background 0.18s ease, transform 0.2s cubic-bezier(0.2, 0.75, 0.2, 1);
+}
+
+:root[data-theme="paper"] .btn-send:hover {
+  background: #2a2d2e;
+}
+
+:root[data-theme="paper"] .btn-send::before,
+:root[data-theme="paper"] .commander-badge::before {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--rim-angle), #5b6470 0deg, #9ba5b3 65deg, #b8dfff 110deg, #ffffff 138deg, #c9a8e1 167deg, #616372 210deg, #5b6470 360deg);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: paper-button-orbit 4.2s linear infinite;
+}
+
+:root[data-theme="paper"] .commander-badge {
+  background: #282e27;
+  color: #fafaf7;
+  border-color: transparent;
+}
+
+:root[data-theme="paper"] .commander-badge strong {
+  color: #fafaf7;
+}
+
+:root[data-theme="paper"] .hero-card {
+  background: #fffefa;
+  border-color: #c5c8bd;
+  transition: transform 0.52s cubic-bezier(0.2, 0.75, 0.2, 1), border-color 0.2s ease, box-shadow 0.3s ease;
+}
+
+:root[data-theme="paper"] .hero-card:hover,
+:root[data-theme="paper"] .hero-card:focus-visible {
+  transform: translateY(-6px) rotateX(2deg) scale(1.02);
+  border-color: #9eae85;
+  box-shadow: 0 18px 34px -18px rgba(38, 52, 35, 0.36);
+}
+
+:root[data-theme="paper"] .hero-card:hover::before {
+  background: linear-gradient(120deg, transparent 22%, rgba(166, 211, 195, 0.24) 36%, rgba(230, 184, 214, 0.2) 45%, rgba(253, 244, 197, 0.26) 53%, transparent 66%);
+  background-size: 210% 100%;
+  animation: paper-foil-glide 2.2s ease-in-out infinite alternate;
+}
+
+:root[data-theme="paper"] .composer-box:focus-within {
+  border-color: #9eae85;
+  box-shadow: 0 0 0 3px rgba(158, 174, 133, 0.24);
+}
+
+:root[data-theme="paper"] .msg {
+  animation: msg-in 0.32s cubic-bezier(0.2, 0.75, 0.2, 1) both;
+}
+
+:root[data-theme="paper"] .msg--user .msg-bubble {
+  position: relative;
+  overflow: hidden;
+}
+
+:root[data-theme="paper"] .msg--user .msg-bubble::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(120deg, transparent 22%, rgba(166, 211, 195, 0.14) 38%, rgba(230, 184, 214, 0.12) 48%, rgba(253, 244, 197, 0.16) 56%, transparent 72%);
+  opacity: 0.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="paper"] .btn-send::before,
+  :root[data-theme="paper"] .commander-badge::before,
+  :root[data-theme="paper"] .hero-card:hover::before,
+  :root[data-theme="paper"] .msg {
+    animation: none !important;
+  }
 }

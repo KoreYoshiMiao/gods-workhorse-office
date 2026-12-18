@@ -31,6 +31,7 @@ import {
 import { PluginService } from "./lib/plugins.mjs";
 import { readHappyConfig, updateHappyConfig } from "./lib/happy-config.mjs";
 import { CospanWatcher } from "./lib/cospan-watcher.mjs";
+import { TranscriptWatcher } from "./lib/transcript-watcher.mjs";
 import { HappySyncBridge } from "./lib/happy-sync.mjs";
 
 // Ensure Node fetch to 127.0.0.1 services is never hijacked by Clash/system HTTP_PROXY,
@@ -128,6 +129,17 @@ const cospanWatcher = new CospanWatcher({
   onAgentState: applyMirrorAgentState,
 });
 
+// Layer 3 auto-room: watch Antigravity local transcripts for multi-agent work
+// and auto-create/route rooms with zero manual dragging or extra LLM tokens.
+const transcriptWatcher = new TranscriptWatcher({
+  roomStore,
+  eventBus: eventHub,
+  fallbackCwd: REPO_ROOT,
+  onAgentState: applyMirrorAgentState,
+});
+
+const ingestMirrors = new Map(); // jobId -> { roomId, userMessageId, agentMessageId, engine }
+
 const happySync = new HappySyncBridge({
   roomStore,
   eventHub,
@@ -186,7 +198,7 @@ const happySync = new HappySyncBridge({
   },
   onSetCommanderCommand: async ({ commander }) => {
     const normalized = normalizeEngine(commander);
-    if (!normalized) throw new Error("commander 必须是 5 个引擎之一");
+    if (!normalized) throw new Error("commander 必须是 6 个引擎之一");
     eventHub.setCommander(normalized);
     return { commander: normalized };
   },
@@ -198,6 +210,7 @@ eventHub.addListener((event, payload) => happySync.onHubEvent(event, payload));
 
 const ENGINE_ALIASES = {
   codex: ["codex"],
+  claude: ["claude", "cc", "claude-code", "克劳德"],
   dsh: ["dsh", "deepseek", "大肥鱼"],
   agy: ["agy", "antigravity", "anti-gravity", "反重力"],
   gemini_web: ["gemini_web", "gemini", "网页gemini", "哈基米"],
@@ -206,6 +219,7 @@ const ENGINE_ALIASES = {
 
 const MENTION_PATTERNS = [
   { id: "codex", re: /[@＠]codex(?![A-Za-z0-9_-])/gi },
+  { id: "claude", re: /[@＠](?:claude-code|claude|cc|克劳德)(?![A-Za-z0-9_-])/gi },
   { id: "dsh", re: /[@＠](?:dsh|deepseek|大肥鱼)(?![A-Za-z0-9_-])/gi },
   { id: "agy", re: /[@＠](?:agy|antigravity|anti-gravity|反重力)(?![A-Za-z0-9_-])/gi },
   {
@@ -216,8 +230,8 @@ const MENTION_PATTERNS = [
 ];
 
 const NO_MENTION_HINT =
-  "请用 @codex / @dsh / @反重力 / @哈基米 / @小缪 指定一个引擎；" +
-  "系统严格按 @ 路由，绝不会向全部 5 个引擎广播。";
+  "请用 @codex / @claude / @dsh / @反重力 / @哈基米 / @小缪 指定一个引擎；" +
+  "系统严格按 @ 路由，绝不会向全部 6 个引擎广播。";
 
 function parseMentions(content) {
   const found = [];
@@ -254,10 +268,26 @@ function summarizePrompt(content) {
   return text.length > 64 ? `${text.slice(0, 63)}…` : text;
 }
 
-function buildTargetPrompt(content, quotedMessage) {
+function normalizeDispatchMode(raw) {
+  const value = String(raw || "").trim().toLowerCase();
+  if (value === "plan" || value === "规划") return "plan";
+  if (value === "chat" || value === "对话") return "chat";
+  return "act";
+}
+
+function buildTargetPrompt(content, quotedMessage, mode = "act", engine = null) {
   let prompt = content.trim();
   if (quotedMessage) {
     prompt += `\n\n[引用的上一条消息]\n${String(quotedMessage.content || "").trim()}`;
+  }
+  const normalizedMode = normalizeDispatchMode(mode);
+  const isCodeEngine = engine === "codex" || engine === "claude" || engine === "dsh" || engine === "agy";
+  if (normalizedMode === "act" && isCodeEngine) {
+    prompt +=
+      "\n\n[执行模式 · Act：请直接在当前工作目录查看/修改代码并运行验证，给出可落地的改动结果，不要退化为只动嘴不动手的纯对话模式。]";
+  } else if (normalizedMode === "plan") {
+    prompt +=
+      "\n\n[规划模式 · Plan：仅做只读分析并给出清晰分步方案、改动清单与风险点，不要直接修改本地文件。]";
   }
   return prompt;
 }
@@ -496,7 +526,7 @@ function extractImagePaths(text) {
 
 async function runGeminiWeb(prompt) {
   const url = "http://127.0.0.1:8086/mcp";
-  const headers = {};
+  const headers = { "X-AgentHub-Owned": "1", "X-AgentHub-Source": "hub" };
   const sessionId = await initializeMcp(url, headers, 30_000);
   const result = await callMcpTool(
     url,
@@ -892,6 +922,10 @@ async function buildHealthUncached() {
       online: Boolean(bridgeOnline),
       ok: Boolean(bridge.ok),
       extensionConnected,
+      extensionCount: Number.isInteger(bridge.extensionCount) ? bridge.extensionCount : extensionConnected ? 1 : 0,
+      readyExtensionCount: Number.isInteger(bridge.readyExtensionCount) ? bridge.readyExtensionCount : 0,
+      hasGeminiTab: Boolean(bridge.hasGeminiTab),
+      extensionVersion: typeof bridge.extensionVersion === "string" ? bridge.extensionVersion : null,
       busy: Boolean(bridge.busy),
       queueLength: Number.isInteger(bridge.queueLength) ? bridge.queueLength : 0,
       cooldownRemainingMs: Number.isFinite(bridge.cooldownRemainingMs)
@@ -920,11 +954,13 @@ async function buildHealthUncached() {
       available: Boolean(cospan.available),
       engines: {
         codex: Boolean(cospan.engines?.codex),
+        claude: Boolean(cospan.engines?.claude),
         dsh: Boolean(cospan.engines?.dsh),
         agy: Boolean(cospan.engines?.agy),
       },
     },
     cospanWatcher: cospanWatcher.getStats(),
+    transcriptWatcher: transcriptWatcher.getStatus(),
     happySync: happySync.getStatus(),
     processes: {
       happy: Boolean(processes.happy),
@@ -1013,7 +1049,7 @@ router.get("/api/state", async ({ res }) => {
 router.post("/api/state/commander", async ({ req, res }) => {
   const body = await readJsonBody(req, 64 * 1024);
   const commander = normalizeEngine(body.commander);
-  if (!commander) throw new HttpError(400, "commander 必须是 5 个引擎之一");
+  if (!commander) throw new HttpError(400, "commander 必须是 6 个引擎之一");
   eventHub.setCommander(commander);
   sendJson(res, 200, eventHub.snapshot());
 });
@@ -1094,6 +1130,7 @@ async function dispatchRoomMessage({
   replyToId: rawReplyToId = null,
   sender = null,
   images = [],
+  mode = "act",
 }) {
   const content = cleanContent(rawContent);
   const mentions = parseMentions(content);
@@ -1175,7 +1212,7 @@ async function dispatchRoomMessage({
     };
   }
 
-  const prompt = buildTargetPrompt(content, quotedMessage);
+  const dispatchMode = normalizeDispatchMode(mode);
   const pendingMessages = targets.map((engine) => {
     const pending = roomStore.appendMessages(room.id, [
       {
@@ -1200,10 +1237,11 @@ async function dispatchRoomMessage({
   const replies = await Promise.all(
     pendingMessages.map((pendingMessage, index) => {
       const target = targets[index];
+      const basePrompt = buildTargetPrompt(content, quotedMessage, dispatchMode, target);
       const enginePrompt =
         targets.length > 1
-          ? `${prompt}\n\n[总指挥室路由约束：Hub 已并行通知所有被 @ 的引擎。你只代表 @${target} 自己作答，严禁替其他引擎发言，也禁止调用 cospan 或 office_dispatch 再次派发给其他引擎。]`
-          : prompt;
+          ? `${basePrompt}\n\n[总指挥室路由约束：Hub 已并行通知所有被 @ 的引擎。你只代表 @${target} 自己作答，严禁替其他引擎发言，也禁止调用 cospan 或 office_dispatch 再次派发给其他引擎。]`
+          : basePrompt;
       return executeEngineReply({
         engine: target,
         prompt: enginePrompt,
@@ -1217,6 +1255,128 @@ async function dispatchRoomMessage({
   return { userMessage, replies };
 }
 
+router.post("/api/mirror/ingest", async ({ req, res }) => {
+  const body = await readJsonBody(req, 2 * 1024 * 1024);
+  const jobId = typeof body.jobId === "string" && body.jobId.trim() ? body.jobId.trim() : "";
+  const engine = normalizeEngine(body.engine || "gemini_web") || "gemini_web";
+  const phase = typeof body.phase === "string" ? body.phase.trim().toLowerCase() : "running";
+  const source = typeof body.source === "string" && body.source.trim() ? body.source.trim() : "external";
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  const text = typeof body.text === "string" ? body.text : "";
+  const images = Array.isArray(body.images) ? body.images : [];
+  const rawCwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd.trim() : "";
+
+  if (!jobId) throw new HttpError(400, "缺少 jobId");
+
+  let mirror = ingestMirrors.get(jobId) || null;
+  if (!mirror) {
+    const allRooms = roomStore.list();
+    let targetRoom = null;
+    if (rawCwd && fs.existsSync(rawCwd)) {
+      const targetKey = path.resolve(rawCwd).toLowerCase();
+      const matched = allRooms
+        .filter((r) => r?.cwd && path.resolve(r.cwd).toLowerCase() === targetKey)
+        .sort((a, b) => (Date.parse(b.updatedAt || b.createdAt || "") || 0) - (Date.parse(a.updatedAt || a.createdAt || "") || 0));
+      targetRoom = matched[0] ? roomStore.get(matched[0].id) : null;
+      if (!targetRoom) {
+        const base = path.basename(path.resolve(rawCwd)) || "工作区";
+        const created = roomStore.create({ name: `📁 ${base} · 自动协同`, cwd: path.resolve(rawCwd) });
+        eventHub.broadcastEvent("room_list", {
+          type: "room_list",
+          action: "created",
+          room: created,
+          roomId: created.id,
+          source: "mirror-ingest",
+          timestamp: new Date().toISOString(),
+        });
+        targetRoom = roomStore.get(created.id) || created;
+      }
+    }
+    if (!targetRoom) {
+      const sorted = [...allRooms].sort(
+        (a, b) => (Date.parse(b.updatedAt || b.createdAt || "") || 0) - (Date.parse(a.updatedAt || a.createdAt || "") || 0)
+      );
+      targetRoom = sorted[0] ? roomStore.get(sorted[0].id) : roomStore.create({ name: "主调度室", cwd: REPO_ROOT });
+    }
+
+    const trigger = roomStore.appendMessages(targetRoom.id, [
+      {
+        role: "user",
+        sender: source,
+        content: `[旁路镜像 · ${source}] @${engine} ${prompt ? (prompt.length > 500 ? `${prompt.slice(0, 499)}…` : prompt) : "外部派单"}`,
+        status: "completed",
+      },
+    ])[0];
+    eventHub.broadcastEvent("room_message", {
+      type: "room_message",
+      op: "append",
+      roomId: targetRoom.id,
+      roomName: targetRoom.name,
+      message: trigger,
+      source: "mirror-ingest",
+      timestamp: new Date().toISOString(),
+    });
+
+    const isDone = phase === "completed" || phase === "error";
+    const agent = roomStore.appendMessages(targetRoom.id, [
+      {
+        role: "agent",
+        engine,
+        content: isDone ? text || "（无文本返回）" : "",
+        images,
+        replyToId: trigger.id,
+        status: isDone ? (phase === "error" ? "error" : "completed") : "pending",
+        completedAt: isDone ? new Date().toISOString() : null,
+      },
+    ])[0];
+    eventHub.broadcastEvent("room_message", {
+      type: "room_message",
+      op: "append",
+      roomId: targetRoom.id,
+      roomName: targetRoom.name,
+      message: agent,
+      source: "mirror-ingest",
+      timestamp: new Date().toISOString(),
+    });
+
+    mirror = { roomId: targetRoom.id, userMessageId: trigger.id, agentMessageId: agent.id, engine };
+    ingestMirrors.set(jobId, mirror);
+    if (ingestMirrors.size > 200) {
+      const oldestKey = ingestMirrors.keys().next().value;
+      if (oldestKey) ingestMirrors.delete(oldestKey);
+    }
+
+    applyMirrorAgentState(engine, isDone ? "idle" : "working", isDone ? "" : summarizePrompt(prompt));
+    sendJson(res, 200, { ok: true, roomId: targetRoom.id, messageId: agent.id });
+    return;
+  }
+
+  const isDone = phase === "completed" || phase === "error";
+  const updated = roomStore.updateMessage(mirror.roomId, mirror.agentMessageId, {
+    content: text || (phase === "error" ? "外部调度失败" : "（无文本返回）"),
+    images,
+    status: isDone ? (phase === "error" ? "error" : "completed") : "pending",
+    completedAt: isDone ? new Date().toISOString() : null,
+  });
+  const room = roomStore.get(mirror.roomId);
+  eventHub.broadcastEvent("room_message", {
+    type: "room_message",
+    op: "update",
+    roomId: mirror.roomId,
+    roomName: room?.name || "",
+    message: updated,
+    source: "mirror-ingest",
+    timestamp: new Date().toISOString(),
+  });
+  if (isDone) {
+    ingestMirrors.delete(jobId);
+    applyMirrorAgentState(mirror.engine, "idle", "");
+  } else {
+    applyMirrorAgentState(mirror.engine, "working", summarizePrompt(prompt));
+  }
+  sendJson(res, 200, { ok: true, roomId: mirror.roomId, messageId: mirror.agentMessageId });
+});
+
 router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
   const body = await readJsonBody(req);
   const room = roomStore.require(params.id);
@@ -1226,6 +1386,7 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
     targetEngine: body.targetEngine || null,
     replyToId: body.replyToId || null,
     sender: body.sender || "user",
+    mode: body.mode || "act",
   });
   sendJson(res, 200, result);
 });
@@ -1253,7 +1414,7 @@ const HUB_MCP_TOOLS = [
         members: {
           type: "array",
           items: { type: "string" },
-          description: "Optional engine IDs (defaults to all 5 engines)",
+          description: "Optional engine IDs (defaults to all 6 engines)",
         },
       },
       required: ["name"],
@@ -1269,7 +1430,7 @@ const HUB_MCP_TOOLS = [
         content: {
           type: "string",
           description:
-            "Message containing @dsh/@大肥鱼, @codex, @agy/@反重力, @哈基米/@gemini, or @小缪/@muse",
+            "Message containing @dsh/@大肥鱼, @codex, @claude/@cc/@克劳德, @agy/@反重力, @哈基米/@gemini, or @小缪/@muse",
         },
         from: {
           type: "string",
@@ -1288,6 +1449,11 @@ const HUB_MCP_TOOLS = [
         targetEngine: {
           type: "string",
           description: "Optional explicit engine ID if content does not contain @mention",
+        },
+        mode: {
+          type: "string",
+          enum: ["act", "plan", "chat"],
+          description: "Dispatch execution mode: 'act' (default, execute/edit), 'plan' (read-only plan), or 'chat' (lightweight Q&A)",
         },
       },
       required: ["content"],
@@ -1343,7 +1509,7 @@ function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) 
 router.get("/mcp", async ({ res }) => {
   sendJson(res, 200, {
     name: "gods-workhorse-office-hub",
-    version: "0.1.4",
+    version: "0.1.5",
     endpoint: `http://${HUB_HOST}:${HUB_PORT}/mcp`,
     tools: HUB_MCP_TOOLS.map((t) => t.name),
   });
@@ -1364,7 +1530,7 @@ router.post("/mcp", async ({ req, res }) => {
     replyOk({
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.4" },
+      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.5" },
     });
     return;
   }
@@ -1428,6 +1594,7 @@ router.post("/mcp", async ({ req, res }) => {
           content: args.content,
           targetEngine: args.targetEngine || null,
           sender: args.from || "mcp",
+          mode: args.mode || "act",
         });
         const formatted = (result.replies || [])
           .map((r) => `[${r.engine || r.role}] (${r.status})\n${r.content || ""}${r.images?.length ? `\nImages: ${r.images.join(", ")}` : ""}`)
@@ -1651,6 +1818,7 @@ server.listen(HUB_PORT, HUB_HOST, () => {
   void pluginService.getCospanStatus();
   void monitorLiveState();
   cospanWatcher.start();
+  transcriptWatcher.start();
   happySync.start().catch(() => {});
 });
 
@@ -1666,6 +1834,7 @@ function shutdown(signal) {
   console.log(`[hub] Received ${signal}, shutting down...`);
   clearInterval(monitorTimer);
   cospanWatcher.stop();
+  transcriptWatcher.stop();
   happySync.stop();
   eventHub.close();
   server.close(() => process.exit(0));

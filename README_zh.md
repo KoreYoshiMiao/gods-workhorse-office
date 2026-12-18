@@ -10,10 +10,11 @@
     <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-111827.svg" alt="macOS" />
     <img src="https://img.shields.io/badge/Mobile-Happy%20iOS%20%2F%20iPad%20%2F%20Android-ec4899.svg" alt="Mobile Sync" />
   </p>
-  <p><strong>把五位 AI 引擎请进同一个萌系桌面办公室——电脑上 @ 谁谁干活，出门用手机也能零额外 Token 远程指挥。</strong></p>
-  <p><em>God's Workhorse Office (AgentHub Mesh) — Five AI teammates in one window, plus zero-token mobile control from your phone.</em></p>
+  <p><strong>把六位 AI 引擎请进同一个萌系桌面办公室——电脑上 @ 谁谁干活，出门用手机也能零额外 Token 远程指挥。</strong></p>
+  <p><em>God's Workhorse Office (AgentHub Mesh) — Six AI teammates in one window, plus zero-token mobile control from your phone.</em></p>
   <p>
     <a href="./README.md">English</a> ·
+    <a href="./docs/RELEASE_NOTES_v0.1.5.md">v0.1.5 更新日志</a> ·
     <a href="#-下载与安装">快速下载</a> ·
     <a href="#-手机--ipad-远程指挥零额外-token">手机端怎么用</a> ·
     <a href="./DEPLOY_FOR_AGENT.md">让 AI 帮你装</a> ·
@@ -28,16 +29,16 @@
 
 ## 一句话看懂：它能帮你解决什么？
 
-同时用 **DeepSeek**、**Codex**、**Gemini 网页端**、**Antigravity（反重力）** 和 **Meta Muse（小缪）** 时，最烦的就是：窗口切来切去、复制粘贴传话、一不小心群发烧光额度、网页端免费额度不会自动化、出门离开电脑就没法接着干活。
+同时用 **DeepSeek**、**Codex**、**Claude Code**、**Gemini 网页端**、**Antigravity（反重力）** 和 **Meta Muse（小缪）** 时，最烦的就是：窗口切来切去、复制粘贴传话、一不小心群发烧光额度、网页端免费额度不会自动化、出门离开电脑就没法接着干活。
 
-**上帝的牛马办公室**把五位 AI 收进**一个窗口**：
+**上帝的牛马办公室**把六位 AI 收进**一个窗口**：
 - **想让谁干活就 `@` 谁**：不群发、不抢话、绝不偷烧没被点名的额度；
 - **出门用手机 / iPad 照样指挥**：通过 Happy 手机端实时看房间、发消息、`+` 传图、换总指挥，**额外消耗 0 Token**；
 - **盘活免费网页额度 + 自动防烧钱**：直接调用你已登录的 Gemini 网页端与 Muse 免费周额度（生图/生视频自动存回本地），Muse 用到 **95%** 自动刹车，分文不动付费余额。
 
 | 你是谁 | 打开即用的爽点 |
 |---|---|
-| **👨‍💻 开发者 / 工程师 / AI 重度玩家** | 告别 5 个窗口来回切；随时指定任意引擎当 **👑 总指挥** 互相派单；电脑干到一半出门，打开手机 Happy 接着看进度、发图、继续 `@` 派单。 |
+| **👨‍💻 开发者 / 工程师 / AI 重度玩家** | 告别 6 个窗口来回切；随时指定任意引擎当 **👑 总指挥** 互相派单；支持 **⚡ 执行 / 📋 规划 / 💬 对话** 三态切换；电脑干到一半出门，打开手机 Happy 接着看进度、发图、继续 `@` 派单。 |
 | **🎬 自媒体创作者 / 一人公司** | 零额外 API 费用盘活 **Gemini 网页端** 与 **Muse 免费周额度**（支持 Muse4AI 多账号接力），生图与生视频无损回传本地，顺手让大肥鱼/小缪写文案，一条龙搞定。 |
 
 ---
@@ -74,14 +75,15 @@
 
 ---
 
-## 认识五位 Q 版引擎小伙伴
+## 认识六位 Q 版引擎小伙伴
 
-v0.1.4 已将五位小伙伴全部统一为 **二头身 Q 版立绘与居中圆头像**；在桌面端新建空房时，鼠标移到任意角色卡片上还会打下**舞台聚光灯**，让小伙伴欢快动起来！
+v0.1.5 正式迎来第 6 位引擎 **克劳德（`@claude` / `@cc`）**，全员统一为 **二头身 Q 版立绘与居中圆头像**，并新增 **Paper Ink 纸墨杂志风主题**、**⚡ 执行 / 📋 规划 / 💬 对话** 模式切换、**多 Agent 自动建房入房** 与 **哈基米桥 ACK 防休眠加固**！
 
 | 角色 | 形象 | 擅长什么 | 什么时候 `@` 她 |
 |---|---|---|---|
 | **大肥鱼** (`@dsh` / `@大肥鱼`) | 蓝色鲸鱼女仆 | 中文问答、极速初审、任务拆解 | 想快速理思路、做第一轮把关时 |
 | **白龙女** (`@codex`) | 高冷银发白龙娘 | 写代码、重构、排错、跑测试 | 需要把代码改动稳稳落到文件里时 |
+| **克劳德** (`@claude` / `@cc`) | 橙发花饰书卷少女 | 深度代码编写、复杂架构审查、长链路重构 | 需要高质量代码实现与严格架构把关时 |
 | **哈基米** (`@哈基米` / `@gemini`) | 猫耳异色瞳少女 | 联网检索、读长文、网页生图 | 需要查最新资料、分析长文档或生图时 |
 | **反重力** (`@反重力` / `@agy`) | 星光紫发猫耳娘 | 架构推演、跨模块排错、全局总控 | 需要复杂工程推进与全局把关时 |
 | **小缪** (`@小缪` / `@muse`) | 奶白兽耳与羊驼拖鞋 | 深度调研、去 AI 味文案、创意策划 | 想把方案比透、文案写得自然动人时 |
@@ -91,7 +93,7 @@ v0.1.4 已将五位小伙伴全部统一为 **二头身 Q 版立绘与居中圆�
 ## 六大核心亮点
 
 1. **严格 `@` 点名，绝不群发烧钱**  
-   聊天室里没带 `@` 就不会唤醒任何引擎；`@` 谁就只叫谁干活，彻底杜绝「说一句话、五个 AI 一起扣费」的惨案。
+   聊天室里没带 `@` 就不会唤醒任何引擎；`@` 谁就只叫谁干活，彻底杜绝「说一句话、六个 AI 一起扣费」的惨案。
 2. **手机 / iPad 随时接力，0 额外 Token**  
    电脑建的房间、聊过的记录实时同步到手机 Happy 的 `Artifacts` 里；出门在外也能随时看进展、传截图、换总指挥、远程派活。
 3. **盘活网页免费额度，生图生视频直存本地**  
@@ -99,7 +101,7 @@ v0.1.4 已将五位小伙伴全部统一为 **二头身 Q 版立绘与居中圆�
 4. **Muse 95% 免费周额度自动熔断护盾**  
    <p align="center"><img src="./docs/images/safety.webp" alt="95% 免费周额度熔断护盾" width="760" /></p>
    只读本地状态、不额外发请求；免费周额度一到 **95%** 自动拦截写入任务并中文提醒，**分文不动你永不过期的付费余额**，切号或其他四位引擎照常运行。
-5. **五端互调全程透明，告别后台黑盒**  
+5. **六端互调全程透明，多 Agent 自动建房入房**  
    无论是你在总指挥室点名，还是外部 AI 工具发起的跨引擎协作，都会实时显示在对应项目的房间里——谁派的单、谁在干活、做到哪一步，一目了然，绝不跨项目串房。
 6. **开箱即用的全中文体验 + 后台防休眠稳态**  
    内置 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复；针对 Chrome / Electron 后台节流做了专门防休眠加固，切走页面后台照样秒回。
@@ -121,16 +123,16 @@ v0.1.4 已将五位小伙伴全部统一为 **二头身 Q 版立绘与居中圆�
 | **① 集合体一体化版（All-in-One）** | **一个安装包全配齐**：内置总指挥室 + 全中文 Happy Desktop（自动下载官方 `happy-agent`）+ 全中文 Muse4AI + 内置 Gemini 浏览器，打开即用。 | **大多数 Windows 用户**，以及所有 **macOS（M 芯片 / Intel）用户**。 |
 | **② Windows 轻量包版（Lite）** | **不到 270 KB 的超轻原生壳**：不重复打包，直接无边框贴合你电脑上**已经装好**的 Happy、Muse4AI 和 Chrome，启动秒开、几乎不占内存。 | 电脑上已经装齐工具、追求极致轻量的 **Windows 进阶用户**。 |
 
-### `v0.1.4` 对应文件一览
+### `v0.1.5` 对应文件一览
 
 | 你的电脑 | 下载这个文件 |
 |---|---|
-| **Windows（推荐，开箱即用安装版）** | `Gods.Workhorse.Office.Setup.0.1.4.exe`（约 150 MB） |
-| **Windows（免安装绿色便携版）** | `Gods.Workhorse.Office-0.1.4-win.zip`（解压后双击 `Gods Workhorse Office.exe`） |
-| **Mac · Apple Silicon（M1 / M2 / M3 / M4）** | `Gods.Workhorse.Office-0.1.4-arm64.dmg`（推荐）或 `arm64-mac.zip` |
-| **Mac · Intel 芯片** | `Gods.Workhorse.Office-0.1.4.dmg`（推荐）或 `-mac.zip` |
-| **Windows 轻量包（完整便携包）** | `gods-workhorse-office-lite-win-x64-v0.1.4.zip`（约 10.6 MB） |
-| **Windows 轻量壳（已有仓库仅升级外壳）** | `AgentHubShell-v0.1.4.exe`（`<270 KB`，替换 `shell-win\bin\AgentHubShell.exe`） |
+| **Windows（推荐，开箱即用安装版）** | `Gods.Workhorse.Office.Setup.0.1.5.exe`（约 150 MB） |
+| **Windows（免安装绿色便携版）** | `Gods.Workhorse.Office-0.1.5-win.zip`（解压后双击 `Gods Workhorse Office.exe`） |
+| **Mac · Apple Silicon（M1 / M2 / M3 / M4）** | `Gods.Workhorse.Office-0.1.5-arm64.dmg`（推荐）或 `arm64-mac.zip` |
+| **Mac · Intel 芯片** | `Gods.Workhorse.Office-0.1.5.dmg`（推荐）或 `-mac.zip` |
+| **Windows 轻量包（完整便携包）** | `gods-workhorse-office-lite-win-x64-v0.1.5.zip`（约 10.6 MB） |
+| **Windows 轻量壳（已有仓库仅升级外壳）** | `AgentHubShell-v0.1.5.exe`（`<270 KB`，替换 `shell-win\bin\AgentHubShell.exe`） |
 
 > **首次打开小贴士**：
 > - **集合体版首次点「Happy」标签**：若本机还没装 `happy-agent`，应用会自动从官方仓库下载并校验，等中文进度条走完就能直接用。

@@ -1,5 +1,5 @@
 /**
- * avatars.js — AgentHub Mesh 五位引擎二次元桌宠角色形象
+ * avatars.js — AgentHub Mesh 六位引擎二次元桌宠角色形象
  * ------------------------------------------------------------------
  * 角色立绘源自开源社区项目 savanna0425/llm-pet 与 lokicorvus/crosspet，
  * 原创画师：B 站 UP 主 ZipZipPipe（DeepSeek 设定另基于上善 / 上善无形）。
@@ -54,6 +54,22 @@ export const ENGINES = [
     aliasEn: "@codex",
     role: "写码 · 重构 · 自测",
     roleEn: "Coding · Refactor · Tests",
+    dock: null
+  },
+  {
+    id: "claude",
+    name: "克劳德",
+    nameEn: "Claude",
+    fullName: "Anthropic Claude Code",
+    short: "CLD",
+    color: "#D97757",
+    soft: "rgba(217,119,87,0.14)",
+    dir: "/assets/mascots/claude",
+    hasPoses: true,
+    aliases: ["@claude", "@cc"],
+    aliasEn: "@claude",
+    role: "深度代码 · 架构审查",
+    roleEn: "Deep Coding · Code Review",
     dock: null
   },
   {
@@ -124,6 +140,7 @@ export function getEngine(id) {
   if (key === "muse" || key === "muse4ai" || key === "muse_ops" || key === "小缪") return ENGINE_MAP["muse-ops"];
   if (key === "antigravity" || key === "anti-gravity" || key === "反重力") return ENGINE_MAP.agy;
   if (key === "deepseek" || key === "dsh" || key === "大肥鱼") return ENGINE_MAP.dsh;
+  if (key === "claude" || key === "cc" || key === "claude-code" || key === "克劳德") return ENGINE_MAP.claude;
   return null;
 }
 
@@ -142,6 +159,7 @@ export function engineIdFromAlias(alias) {
   if (clean === "muse4ai" || clean === "muse") return "muse-ops";
   if (clean === "antigravity" || clean === "anti-gravity" || clean === "反重力") return "agy";
   if (clean === "gemini" || clean === "gemini_web") return "gemini_web";
+  if (clean === "claude" || clean === "cc" || clean === "claude-code" || clean === "克劳德") return "claude";
   return null;
 }
 

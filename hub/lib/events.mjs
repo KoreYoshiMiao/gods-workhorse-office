@@ -7,6 +7,7 @@
 
 export const ENGINE_IDS = Object.freeze([
   "codex",
+  "claude",
   "agy",
   "dsh",
   "gemini_web",

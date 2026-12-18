@@ -117,32 +117,38 @@ function countOccurrences(text, marker) {
   return text.split(marker).length - 1;
 }
 
-function mergeRulesBlock(existingText, block) {
+function mergeRulesBlock(existingText, block, { ensureAlwaysOnFrontmatter = false } = {}) {
   const startCount = countOccurrences(existingText, START_MARKER);
   const endCount = countOccurrences(existingText, END_MARKER);
 
+  let merged;
   if (startCount === 0 && endCount === 0) {
     if (existingText.length === 0) {
-      return `${block}\n`;
+      merged = `${block}\n`;
+    } else {
+      merged = `${existingText.replace(/\s+$/u, "")}\n\n${block}\n`;
     }
-    return `${existingText.replace(/\s+$/u, "")}\n\n${block}\n`;
+  } else {
+    if (startCount !== 1 || endCount !== 1) {
+      throw new Error("expected exactly one pair of AgentHub Office markers");
+    }
+
+    const startIndex = existingText.indexOf(START_MARKER);
+    const endIndex = existingText.indexOf(END_MARKER);
+    if (endIndex < startIndex) {
+      throw new Error("AgentHub Office end marker appears before the start marker");
+    }
+
+    merged =
+      existingText.slice(0, startIndex) +
+      block +
+      existingText.slice(endIndex + END_MARKER.length);
   }
 
-  if (startCount !== 1 || endCount !== 1) {
-    throw new Error("expected exactly one pair of AgentHub Office markers");
+  if (ensureAlwaysOnFrontmatter && !/^---\r?\n[\s\S]*?\btrigger:\s*always_on\b[\s\S]*?\r?\n---\r?\n/u.test(merged)) {
+    merged = `---\ntrigger: always_on\n---\n${merged.replace(/^\uFEFF/, "")}`;
   }
-
-  const startIndex = existingText.indexOf(START_MARKER);
-  const endIndex = existingText.indexOf(END_MARKER);
-  if (endIndex < startIndex) {
-    throw new Error("AgentHub Office end marker appears before the start marker");
-  }
-
-  return (
-    existingText.slice(0, startIndex) +
-    block +
-    existingText.slice(endIndex + END_MARKER.length)
-  );
+  return merged;
 }
 
 function backupBeforeChange(filePath) {
@@ -223,7 +229,9 @@ function planRulesUpdate(target, block, { dryRun, check }) {
     }
   }
 
-  const nextText = mergeRulesBlock(existingText ?? "", block);
+  const nextText = mergeRulesBlock(existingText ?? "", block, {
+    ensureAlwaysOnFrontmatter: target.agent === "Antigravity",
+  });
   const action =
     existingText === null ? "create" : existingText === nextText ? "unchanged" : "update";
 

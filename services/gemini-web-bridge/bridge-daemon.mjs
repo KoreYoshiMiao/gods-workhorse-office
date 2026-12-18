@@ -27,6 +27,10 @@ const WS_PORT = parsePort(process.env.GEMINI_WS_PORT, 8085);
 const HTTP_PORT = parsePort(process.env.GEMINI_HTTP_PORT, 8086);
 const COOLDOWN_MS = 5000;
 const REQUEST_TIMEOUT_MS = parsePositiveInt(process.env.GEMINI_REQUEST_TIMEOUT_MS, 610_000);
+const HANDSHAKE_TIMEOUT_MS = parsePositiveInt(process.env.GEMINI_HANDSHAKE_TIMEOUT_MS, 4_000);
+const ACK_TIMEOUT_MS = parsePositiveInt(process.env.GEMINI_ACK_TIMEOUT_MS, 5_000);
+const RECONNECT_GRACE_MS = parsePositiveInt(process.env.GEMINI_RECONNECT_GRACE_MS, 5_000);
+const HUB_MIRROR_URL = process.env.AGENTHUB_MIRROR_URL || "http://127.0.0.1:47880/api/mirror/ingest";
 const MAX_HTTP_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_WS_PAYLOAD_BYTES = 50 * 1024 * 1024;
 const IMAGES_DIR =
@@ -117,9 +121,13 @@ process.on("unhandledRejection", (err) => {
 // ── Chrome Extension WebSocket State ────────────────────────────────────────
 
 const extensionClients = new Set();
+const extensionMeta = new Map();
+const extensionWaiters = new Set();
 let chromeClient = null;
 let chromeClientVersion = null;
 let requestIdCounter = 0;
+let rejectedHandshakeCount = 0;
+let lastRejectedHandshakeLogAt = 0;
 
 /**
  * Active in-flight request waiting for the Chrome extension response.
@@ -127,35 +135,105 @@ let requestIdCounter = 0;
  */
 let activeRequest = null;
 
-function getOpenExtensionClients() {
-  const ordered = [];
-  if (chromeClient && chromeClient.readyState === WebSocket.OPEN) {
-    ordered.push(chromeClient);
-  }
-  for (const client of extensionClients) {
-    if (client !== chromeClient && client.readyState === WebSocket.OPEN) {
-      ordered.push(client);
+function notifyExtensionWaiters() {
+  if (!isExtensionConnected() || extensionWaiters.size === 0) return;
+  for (const wake of [...extensionWaiters]) {
+    extensionWaiters.delete(wake);
+    try {
+      wake(true);
+    } catch {
+      // ignore waiter errors
     }
   }
-  return ordered;
+}
+
+function waitForExtensionReconnect(timeoutMs = RECONNECT_GRACE_MS, signal = null) {
+  if (isExtensionConnected()) return Promise.resolve(true);
+  if (timeoutMs <= 0) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      extensionWaiters.delete(finish);
+      if (signal) signal.removeEventListener("abort", onAbort);
+      resolve(ok);
+    };
+    const onAbort = () => finish(false);
+    const timer = setTimeout(() => finish(isExtensionConnected()), timeoutMs);
+    extensionWaiters.add(finish);
+    if (signal) {
+      if (signal.aborted) {
+        finish(false);
+        return;
+      }
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
+  });
+}
+
+function getOpenExtensionClients() {
+  const open = [];
+  for (const client of extensionClients) {
+    if (client && client.readyState === WebSocket.OPEN) {
+      open.push(client);
+    }
+  }
+  open.sort((a, b) => {
+    const ma = extensionMeta.get(a) || {};
+    const mb = extensionMeta.get(b) || {};
+    const readyA = ma.hasGeminiTab ? 1 : 0;
+    const readyB = mb.hasGeminiTab ? 1 : 0;
+    if (readyA !== readyB) return readyB - readyA;
+    if (a === chromeClient && b !== chromeClient) return -1;
+    if (b === chromeClient && a !== chromeClient) return 1;
+    return (mb.lastSeenAt || 0) - (ma.lastSeenAt || 0);
+  });
+  return open;
+}
+
+function getReadyExtensionCount() {
+  return getOpenExtensionClients().filter((c) => Boolean(extensionMeta.get(c)?.hasGeminiTab)).length;
 }
 
 function isExtensionConnected() {
   return getOpenExtensionClients().length > 0;
 }
 
-function setActiveExtension(ws, reason, version = null) {
+function refreshPreferredExtension() {
+  const open = getOpenExtensionClients();
+  chromeClient = open[0] || null;
+  chromeClientVersion = chromeClient ? extensionMeta.get(chromeClient)?.version || null : null;
+}
+
+function setActiveExtension(ws, reason, meta = {}) {
   const isNew = !extensionClients.has(ws);
   extensionClients.add(ws);
-  if (!chromeClient || chromeClient.readyState !== WebSocket.OPEN) {
-    chromeClient = ws;
-  }
-  if (version) chromeClientVersion = version;
+  const prev = extensionMeta.get(ws) || {};
+  const next = {
+    version: typeof meta.version === "string" && meta.version.trim() ? meta.version.trim() : prev.version || null,
+    hasGeminiTab: typeof meta.hasGeminiTab === "boolean" ? meta.hasGeminiTab : Boolean(prev.hasGeminiTab),
+    tabCount: Number.isInteger(meta.tabCount) ? meta.tabCount : prev.tabCount || 0,
+    lastSeenAt: Date.now(),
+  };
+  extensionMeta.set(ws, next);
+  refreshPreferredExtension();
   if (isNew || reason === "identify:extension") {
     log(
       "INFO",
-      `Chrome extension connected (${reason}${version ? `, v${version}` : ""}, pool=${getOpenExtensionClients().length})`
+      `Chrome extension ready (${reason}${next.version ? `, v${next.version}` : ""}, tabs=${next.tabCount}, pool=${getOpenExtensionClients().length})`
     );
+  }
+  notifyExtensionWaiters();
+}
+
+function dropExtensionClient(ws, reason) {
+  extensionClients.delete(ws);
+  extensionMeta.delete(ws);
+  if (chromeClient === ws) {
+    refreshPreferredExtension();
+    log("INFO", `Preferred extension removed (${reason}, remaining pool=${getOpenExtensionClients().length})`);
   }
 }
 
@@ -164,8 +242,26 @@ function settleActiveRequest(result) {
   const req = activeRequest;
   req.settled = true;
   clearTimeout(req.timeout);
+  if (req.ackTimeout) clearTimeout(req.ackTimeout);
   activeRequest = null;
   req.resolve(result);
+}
+
+function emitHubMirror(payload) {
+  if (!HUB_MIRROR_URL || /^0|false|off|disabled$/i.test(String(process.env.AGENTHUB_MIRROR_DISABLED || ""))) {
+    return;
+  }
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 1500);
+  timer.unref?.();
+  fetch(HUB_MIRROR_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: ac.signal,
+  })
+    .catch(() => {})
+    .finally(() => clearTimeout(timer));
 }
 
 function isKnownExtensionErrorText(text) {
@@ -298,7 +394,7 @@ function sleep(ms) {
   });
 }
 
-function enqueueGeminiAsk(prompt, signal) {
+function enqueueGeminiAsk(prompt, signal, options = {}) {
   if (typeof prompt !== "string" || prompt.trim().length === 0) {
     return Promise.resolve({
       ok: false,
@@ -308,7 +404,15 @@ function enqueueGeminiAsk(prompt, signal) {
   }
 
   return new Promise((resolve) => {
-    const item = { prompt, aborted: false, resolve };
+    const item = {
+      prompt,
+      aborted: false,
+      resolve,
+      signal: signal || null,
+      ownedByHub: Boolean(options?.ownedByHub),
+      source: typeof options?.source === "string" && options.source ? options.source : "gemini-bridge",
+      cwd: typeof options?.cwd === "string" && options.cwd ? options.cwd : "",
+    };
 
     if (signal) {
       const onAbort = () => {
@@ -353,17 +457,49 @@ async function processQueue() {
       if (!item || item.aborted) continue;
 
       if (!isExtensionConnected()) {
-        // Fail fast: never auto-retry.
-        log("WARN", "Rejecting request fast: Chrome extension not connected");
+        log("INFO", `Chrome extension offline; waiting up to ${RECONNECT_GRACE_MS}ms for MV3 reconnect...`);
+        await waitForExtensionReconnect(RECONNECT_GRACE_MS, item.signal);
+      }
+
+      if (item.aborted) continue;
+
+      if (!isExtensionConnected()) {
+        // Fail fast after reconnect grace window: never auto-retry blindly.
+        log("WARN", "Rejecting request: no identified Chrome extension connected");
         item.resolve({
           ok: false,
-          text: "Error: Chrome extension not connected. Open Chrome with https://gemini.google.com and the extension active.",
+          text: "Error: Chrome extension not connected (no identified extension on ws://127.0.0.1:8085). Open Chrome with https://gemini.google.com and make sure the Gemini Bridge extension is enabled.",
           isError: true,
         });
         continue;
       }
 
+      const mirrorId = !item.ownedByHub ? `gemini_${Date.now()}_${++requestIdCounter}` : null;
+      if (mirrorId) {
+        emitHubMirror({
+          jobId: mirrorId,
+          engine: "gemini_web",
+          source: item.source,
+          cwd: item.cwd || undefined,
+          phase: "running",
+          prompt: item.prompt,
+        });
+      }
+
       const result = await dispatchSingleToExtension(item.prompt);
+
+      if (mirrorId) {
+        emitHubMirror({
+          jobId: mirrorId,
+          engine: "gemini_web",
+          source: item.source,
+          cwd: item.cwd || undefined,
+          phase: result.isError ? "error" : "completed",
+          prompt: item.prompt,
+          text: result.text,
+          images: result.images || [],
+        });
+      }
 
       // Enforce a strict cooldown after every dispatched request, whether it
       // succeeded, errored, or timed out, to prevent bursty traffic.
@@ -408,6 +544,8 @@ function dispatchSingleToExtension(prompt) {
       candidateIndex: 0,
       resolve,
       timeout,
+      ackTimeout: null,
+      acked: false,
       settled: false,
     };
 
@@ -415,51 +553,65 @@ function dispatchSingleToExtension(prompt) {
   });
 }
 
+function failoverOrSettle(reasonText) {
+  if (!activeRequest || activeRequest.settled) return;
+  if (activeRequest.ackTimeout) {
+    clearTimeout(activeRequest.ackTimeout);
+    activeRequest.ackTimeout = null;
+  }
+  if (activeRequest.candidateIndex + 1 < activeRequest.candidates.length) {
+    activeRequest.candidateIndex += 1;
+    activeRequest.acked = false;
+    sendToCurrentCandidate();
+    return;
+  }
+  settleActiveRequest({
+    ok: false,
+    text: reasonText,
+    isError: true,
+  });
+}
+
 function sendToCurrentCandidate() {
   if (!activeRequest || activeRequest.settled) return;
+  if (activeRequest.ackTimeout) {
+    clearTimeout(activeRequest.ackTimeout);
+    activeRequest.ackTimeout = null;
+  }
   const { candidates, candidateIndex, prompt, requestId } = activeRequest;
   const target = candidates[candidateIndex];
   if (!target || target.readyState !== WebSocket.OPEN) {
-    if (candidateIndex + 1 < candidates.length) {
-      activeRequest.candidateIndex += 1;
-      sendToCurrentCandidate();
-      return;
-    }
-    settleActiveRequest({
-      ok: false,
-      text: "Error: Chrome extension disconnected before prompt could be sent.",
-      isError: true,
-    });
+    failoverOrSettle("Error: Chrome extension disconnected before prompt could be sent.");
     return;
   }
+  activeRequest.acked = false;
+  activeRequest.ackTimeout = setTimeout(() => {
+    if (!activeRequest || activeRequest.settled || activeRequest.acked) return;
+    log(
+      "WARN",
+      `Extension slot #${candidateIndex} did not ACK ${requestId} within ${ACK_TIMEOUT_MS}ms; dropping stale socket`
+    );
+    dropExtensionClient(target, "ack-timeout");
+    try {
+      target.terminate?.();
+    } catch {
+      // ignore
+    }
+    failoverOrSettle(
+      `Error: Chrome extension did not acknowledge prompt within ${Math.round(ACK_TIMEOUT_MS / 1000)}s (stale/unresponsive socket). Please reload the Gemini Bridge extension.`
+    );
+  }, ACK_TIMEOUT_MS);
+
   try {
     target.send(JSON.stringify({ action: "ask", prompt, requestId }), (err) => {
       if (err) {
         log("ERROR", `WebSocket send error for ${requestId}: ${err.message}`);
-        if (activeRequest && activeRequest.candidateIndex + 1 < activeRequest.candidates.length) {
-          activeRequest.candidateIndex += 1;
-          sendToCurrentCandidate();
-        } else {
-          settleActiveRequest({
-            ok: false,
-            text: `Error sending to extension: ${err.message}`,
-            isError: true,
-          });
-        }
+        failoverOrSettle(`Error sending to extension: ${err.message}`);
       }
     });
   } catch (err) {
     log("ERROR", `WebSocket send threw for ${requestId}: ${err?.message || err}`);
-    if (activeRequest && activeRequest.candidateIndex + 1 < activeRequest.candidates.length) {
-      activeRequest.candidateIndex += 1;
-      sendToCurrentCandidate();
-    } else {
-      settleActiveRequest({
-        ok: false,
-        text: `Error sending to extension: ${err?.message || String(err)}`,
-        isError: true,
-      });
-    }
+    failoverOrSettle(`Error sending to extension: ${err?.message || String(err)}`);
   }
 }
 
@@ -494,14 +646,26 @@ const keepaliveInterval = setInterval(() => {
 keepaliveInterval.unref();
 
 wss.on("connection", (ws, req) => {
-  const remote = req?.socket?.remoteAddress || "unknown";
-  log("INFO", `New WebSocket connection from ${remote}`);
-
-  // Backward-compatible fallback: if no extension is connected yet, treat the
-  // first connection as the Chrome extension unless it sends an `ask` action.
-  if (!chromeClient || chromeClient.readyState !== WebSocket.OPEN) {
-    setActiveExtension(ws, "first-connection");
-  }
+  let identified = false;
+  const handshakeTimer = setTimeout(() => {
+    if (identified || ws.readyState !== WebSocket.OPEN) return;
+    rejectedHandshakeCount += 1;
+    const now = Date.now();
+    if (now - lastRejectedHandshakeLogAt > 10_000) {
+      const remote = req?.socket?.remoteAddress || "unknown";
+      log(
+        "WARN",
+        `Closing unidentified WebSocket from ${remote} after ${HANDSHAKE_TIMEOUT_MS}ms (rejected=${rejectedHandshakeCount})`
+      );
+      lastRejectedHandshakeLogAt = now;
+    }
+    try {
+      ws.close(4001, "Handshake timeout: identify required");
+    } catch {
+      try { ws.terminate?.(); } catch {}
+    }
+  }, HANDSHAKE_TIMEOUT_MS);
+  handshakeTimer.unref?.();
 
   ws.on("message", (raw) => {
     let msg;
@@ -516,25 +680,67 @@ wss.on("connection", (ws, req) => {
 
     if (msg.action === "identify") {
       if (msg.role === "extension") {
-        setActiveExtension(ws, "identify:extension", typeof msg.version === "string" ? msg.version : null);
+        identified = true;
+        clearTimeout(handshakeTimer);
+        setActiveExtension(ws, "identify:extension", {
+          version: typeof msg.version === "string" ? msg.version : null,
+          hasGeminiTab: typeof msg.hasGeminiTab === "boolean" ? msg.hasGeminiTab : undefined,
+          tabCount: Number.isInteger(msg.tabCount) ? msg.tabCount : undefined,
+        });
       }
       return;
     }
 
-    if (msg.action === "ping") return;
+    if (msg.action === "status") {
+      if (extensionClients.has(ws)) {
+        setActiveExtension(ws, "status", {
+          version: typeof msg.version === "string" ? msg.version : undefined,
+          hasGeminiTab: typeof msg.hasGeminiTab === "boolean" ? msg.hasGeminiTab : undefined,
+          tabCount: Number.isInteger(msg.tabCount) ? msg.tabCount : undefined,
+        });
+      }
+      return;
+    }
+
+    if (msg.action === "ping") {
+      if (extensionClients.has(ws)) {
+        const meta = extensionMeta.get(ws);
+        if (meta) meta.lastSeenAt = Date.now();
+      }
+      return;
+    }
+
+    if (msg.action === "ack") {
+      if (activeRequest && (!msg.requestId || msg.requestId === activeRequest.requestId)) {
+        activeRequest.acked = true;
+        if (activeRequest.ackTimeout) {
+          clearTimeout(activeRequest.ackTimeout);
+          activeRequest.ackTimeout = null;
+        }
+        log("INFO", `Extension ACK received for ${activeRequest.requestId}`);
+      }
+      return;
+    }
 
     if (msg.action === "ask") {
+      identified = true;
+      clearTimeout(handshakeTimer);
       if (extensionClients.has(ws)) {
         log("WARN", "Ignoring unexpected 'ask' message originating from extension socket");
         return;
       }
       const clientReqId = msg.requestId;
       const prompt = String(msg.prompt ?? "");
-      void enqueueGeminiAsk(prompt).then((result) => {
+      void enqueueGeminiAsk(prompt, null, { source: "ws-client" }).then((result) => {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ text: result.text, requestId: clientReqId }));
         }
       });
+      return;
+    }
+
+    if (!extensionClients.has(ws)) {
+      log("WARN", "Ignoring response frame from unidentified WebSocket");
       return;
     }
 
@@ -549,19 +755,30 @@ wss.on("connection", (ws, req) => {
     }
 
     const text = typeof msg.text === "string" ? msg.text : String(msg.text ?? "");
-    if (
+    const shouldFailover =
       (text.startsWith("Error: No Gemini tab open") ||
-        text.startsWith("Error sending to content script")) &&
-      activeRequest.candidateIndex + 1 < activeRequest.candidates.length
-    ) {
-      log("INFO", `Extension slot #${activeRequest.candidateIndex} has no Gemini tab; failing over to next profile`);
+        text.startsWith("Error sending to content script") ||
+        text.startsWith("Error: Input field not found") ||
+        text.startsWith("Error: Prompt was not submitted")) &&
+      activeRequest.candidateIndex + 1 < activeRequest.candidates.length;
+    if (shouldFailover) {
+      log("INFO", `Extension slot #${activeRequest.candidateIndex} failed (${text.slice(0, 60)}); failing over to next profile`);
       activeRequest.candidateIndex += 1;
+      activeRequest.acked = false;
       sendToCurrentCandidate();
       return;
     }
     const savedPaths = saveGeneratedImages(msg.images);
     const isErr = isKnownExtensionErrorText(text) && savedPaths.length === 0;
-    if (!isErr) chromeClient = ws;
+    if (!isErr) {
+      const meta = extensionMeta.get(ws);
+      if (meta) {
+        meta.hasGeminiTab = true;
+        meta.lastSeenAt = Date.now();
+      }
+      chromeClient = ws;
+      chromeClientVersion = meta?.version || chromeClientVersion;
+    }
     let finalText = text;
     if (savedPaths.length > 0) {
       const imageSection = `[已自动保存 Gemini 生成图片]\n${savedPaths.map((p) => `- ${p}`).join("\n")}`;
@@ -571,25 +788,24 @@ wss.on("connection", (ws, req) => {
       isErr ? "WARN" : "INFO",
       `Extension response (${text.length} chars, images=${savedPaths.length}, isError=${isErr}) for req ${activeRequest.requestId}`
     );
-    settleActiveRequest({ ok: !isErr, text: finalText, isError: isErr });
+    settleActiveRequest({ ok: !isErr, text: finalText, images: savedPaths, isError: isErr });
   });
 
   ws.on("close", (code) => {
-    log("INFO", `WebSocket client disconnected (code=${code})`);
-    extensionClients.delete(ws);
-    if (chromeClient === ws) {
-      chromeClient = getOpenExtensionClients()[0] || null;
-      if (!chromeClient) chromeClientVersion = null;
-      log("INFO", `Preferred extension disconnected (remaining pool=${getOpenExtensionClients().length})`);
+    clearTimeout(handshakeTimer);
+    if (extensionClients.has(ws)) {
+      dropExtensionClient(ws, `close:${code}`);
+      if (activeRequest && !activeRequest.settled && activeRequest.candidates[activeRequest.candidateIndex] === ws) {
+        failoverOrSettle("Error: Chrome extension disconnected while handling prompt.");
+      }
     }
   });
 
   ws.on("error", (err) => {
-    log("WARN", `WebSocket client error: ${err?.message || err}`);
-    extensionClients.delete(ws);
-    if (chromeClient === ws) {
-      chromeClient = getOpenExtensionClients()[0] || null;
-      if (!chromeClient) chromeClientVersion = null;
+    clearTimeout(handshakeTimer);
+    if (extensionClients.has(ws)) {
+      log("WARN", `Extension WebSocket error: ${err?.message || err}`);
+      dropExtensionClient(ws, "error");
     }
   });
 });
@@ -613,7 +829,7 @@ function negotiateProtocolVersion(requested) {
   return DEFAULT_PROTOCOL_VERSION;
 }
 
-async function handleJsonRpcMessage(msg, abortSignal) {
+async function handleJsonRpcMessage(msg, abortSignal, requestMeta = {}) {
   if (!msg || typeof msg !== "object" || Array.isArray(msg) || msg.jsonrpc !== "2.0") {
     return makeJsonRpcError(null, -32600, "Invalid Request");
   }
@@ -655,7 +871,7 @@ async function handleJsonRpcMessage(msg, abortSignal) {
         return makeJsonRpcError(id, -32602, "Invalid params: 'prompt' must be a non-empty string");
       }
 
-      const outcome = await enqueueGeminiAsk(prompt, abortSignal);
+      const outcome = await enqueueGeminiAsk(prompt, abortSignal, requestMeta);
       return makeJsonRpcResult(id, {
         content: [{ type: "text", text: outcome.text }],
         ...(outcome.isError ? { isError: true } : {}),
@@ -732,9 +948,13 @@ const httpServer = http.createServer(async (req, res) => {
       sendJson(res, 405, { error: "Method not allowed" }, { Allow: "GET" });
       return;
     }
+    const readyExtensionCount = getReadyExtensionCount();
     sendJson(res, 200, {
       ok: true,
       extensionConnected: isExtensionConnected(),
+      extensionCount: getOpenExtensionClients().length,
+      readyExtensionCount,
+      hasGeminiTab: readyExtensionCount > 0,
       extensionVersion: chromeClientVersion,
       busy: isBusy(),
       queueLength: requestQueue.length,
@@ -818,6 +1038,12 @@ const httpServer = http.createServer(async (req, res) => {
     };
     res.on("close", onResClose);
 
+    const requestMeta = {
+      ownedByHub: String(req.headers["x-agenthub-owned"] || "") === "1",
+      source: String(req.headers["x-agenthub-source"] || "mcp-client"),
+      cwd: String(req.headers["x-agenthub-cwd"] || ""),
+    };
+
     try {
       if (Array.isArray(body)) {
         if (body.length === 0) {
@@ -826,7 +1052,7 @@ const httpServer = http.createServer(async (req, res) => {
         }
         const responses = [];
         for (const entry of body) {
-          const reply = await handleJsonRpcMessage(entry, ac.signal);
+          const reply = await handleJsonRpcMessage(entry, ac.signal, requestMeta);
           if (reply !== null) responses.push(reply);
         }
         if (responses.length === 0) {
@@ -840,7 +1066,7 @@ const httpServer = http.createServer(async (req, res) => {
         return;
       }
 
-      const reply = await handleJsonRpcMessage(body, ac.signal);
+      const reply = await handleJsonRpcMessage(body, ac.signal, requestMeta);
       if (reply === null) {
         if (!res.writableEnded) {
           res.writeHead(202, { "Cache-Control": "no-store" });

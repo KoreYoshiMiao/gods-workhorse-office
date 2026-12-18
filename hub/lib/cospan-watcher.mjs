@@ -116,6 +116,7 @@ function normalizeEngine(raw) {
   const value = asString(raw).replace(/^[@＠]/, "").toLowerCase();
   if (!value) return null;
   if (value === "codex" || value === "openai-codex") return "codex";
+  if (value === "claude" || value === "cc" || value === "claude-code" || value === "克劳德") return "claude";
   if (value === "dsh" || value === "deepseek" || value === "deepseek-harness") return "dsh";
   if (value === "agy" || value === "antigravity" || value === "anti-gravity" || value === "反重力") {
     return "agy";

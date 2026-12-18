@@ -11,11 +11,11 @@
 本目录（`{{WORKSPACE_DIR}}`）是 {{USER_NAME}} 的多 Agent 统一工作区，连接了两类角色：
 
 * **云端总管 / 顾问**：Meta Muse（经本地 `127.0.0.1:47822` 额度熔断代理接入）、Gemini 网页端（通过 GemBridge HTTPS `/mcp` 接入）
-* **本机执行引擎**：Antigravity (`agy`)、Codex (`codex`)、DeepSeek Harness (`dsh`)（通过 Happy Desktop 与 `cospan` 接入）
+* **本机执行引擎**：Antigravity (`agy`)、Codex (`codex`)、Claude Code (`claude`)、DeepSeek Harness (`dsh`)（通过 Happy Desktop 与 `cospan` 接入）
 
 ## 当云端（Meta Muse / Gemini 网页端）担任总指挥时
 1. 先调用 `workspace_spec` 和 `collab_board(action="resume")` 了解当前项目与最近进展。
-2. 你负责高价值规划、架构设计、代码审查与验收；需要大规模写代码、跑测试或并行干活时，直接调用 GemBridge MCP Hub 暴露的 **`cospan__cospan_send`**（`to` 可选 `"agy"` / `"codex"` / `"dsh"`，`cwd` 传 `{{WORKSPACE_DIR}}` 或具体子项目路径）派给本机引擎执行，再调用 **`cospan__cospan_wait`** 收结果（若超过 40 秒自动升格为 `hub_*` 后台任务，用 `job_status(wait_sec=15)` 拉取即可，不要用 `sleep`）。
+2. 你负责高价值规划、架构设计、代码审查与验收；需要大规模写代码、跑测试或并行干活时，直接调用 GemBridge MCP Hub 暴露的 **`cospan__cospan_send`**（`to` 可选 `"agy"` / `"codex"` / `"claude"` / `"dsh"`，`cwd` 传 `{{WORKSPACE_DIR}}` 或具体子项目路径）派给本机引擎执行，再调用 **`cospan__cospan_wait`** 收结果（若超过 40 秒自动升格为 `hub_*` 后台任务，用 `job_status(wait_sec=15)` 拉取即可，不要用 `sleep`）。
 3. 重要阶段结论写回 `collab_board(action="post", kind="handoff"|"done")`，长期规则写入 `memory_manage`。
 
 ## 当云端认领本机派出的任务时
@@ -27,6 +27,7 @@
 当用户在自然语言中提到以下短别名或中文称呼时，自动路由到对应引擎，**严格区分「Gemini 网页端」与「本机反重力」**：
 
 * **`@codex` / `codex`**：派给本机 **OpenAI Codex**（`cospan` `to="codex"` 或 Happy `codex_cli`）——写代码、重构、自测。
+* **`@claude` / `@cc` / `@克劳德`**：派给本机 **Anthropic Claude Code**（`cospan` `to="claude"`）——深度代码编写、复杂架构审查、长链路重构。
 * **`@dsh` / `@deepseek`**：派给本机 **DeepSeek Harness**（`cospan` `to="dsh"` 或 Happy `dsh`）——中文技术问答、极速代码初审。
 * **`@反重力` / `@agy`**：派给本机 **Antigravity**（`cospan` `to="agy"` 或 Happy `antigravity`）——复杂架构推演、跨模块排错。
 * **`@哈基米` / `@网页gemini` / `@gemini`**：派给 **Gemini 网页端**（`gemini_web` MCP `ask_gemini_web`）——联网实时检索、超长文档归纳（绝不与本机 `@反重力` 混淆）。

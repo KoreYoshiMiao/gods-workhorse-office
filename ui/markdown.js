@@ -3,7 +3,7 @@
  */
 
 const MENTION_INLINE_RE =
-  /[@＠](?:codex|dsh|deepseek|大肥鱼|agy|antigravity|anti-gravity|反重力|gemini_web|网页gemini|哈基米|gemini|muse-ops|muse|小缪)(?![A-Za-z0-9_-])/gi;
+  /[@＠](?:codex|claude-code|claude|cc|克劳德|dsh|deepseek|大肥鱼|agy|antigravity|anti-gravity|反重力|gemini_web|网页gemini|哈基米|gemini|muse-ops|muse|小缪)(?![A-Za-z0-9_-])/gi;
 
 export function escapeHtml(value) {
   return String(value ?? "")

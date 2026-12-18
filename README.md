@@ -10,10 +10,11 @@
     <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%26%20Intel-111827.svg" alt="macOS" />
     <img src="https://img.shields.io/badge/Mobile-Happy%20iOS%20%2F%20iPad%20%2F%20Android-ec4899.svg" alt="Mobile Sync" />
   </p>
-  <p><strong>Five AI teammates in one cozy desktop office — mention who you want, and control everything from your phone with zero extra tokens.</strong></p>
-  <p><em>上帝的牛马办公室（AgentHub Mesh）— 五位 AI 同窗待命，@ 谁谁干活，手机随时零 Token 远程指挥。</em></p>
+  <p><strong>Six AI teammates in one cozy desktop office — mention who you want, and control everything from your phone with zero extra tokens.</strong></p>
+  <p><em>上帝的牛马办公室（AgentHub Mesh）— 六位 AI 同窗待命，@ 谁谁干活，手机随时零 Token 远程指挥。</em></p>
   <p>
     <a href="./README_zh.md">简体中文</a> ·
+    <a href="./docs/RELEASE_NOTES_v0.1.5.md">v0.1.5 Release Notes</a> ·
     <a href="#-download--install">Download</a> ·
     <a href="#2--control-from-your-phone--ipad-v014--zero-extra-tokens">Mobile Guide</a> ·
     <a href="./DEPLOY_FOR_AGENT.md">Agent Auto-Deploy</a> ·
@@ -28,16 +29,16 @@
 
 ## In One Sentence: What Does It Solve?
 
-Using **DeepSeek**, **Codex**, **Gemini Web**, **Antigravity**, and **Meta Muse** together usually means juggling five windows, copy-pasting prompts, accidentally burning tokens on idle models, clicking "Save As" on web images, and losing control the moment you step away from your desk.
+Using **DeepSeek**, **Codex**, **Claude Code**, **Gemini Web**, **Antigravity**, and **Meta Muse** together usually means juggling six windows, copy-pasting prompts, accidentally burning tokens on idle models, clicking "Save As" on web images, and losing control the moment you step away from your desk.
 
-**God's Workhorse Office** puts all five AI teammates into **one window**:
+**God's Workhorse Office** puts all six AI teammates into **one window**:
 - **Mention-only routing (`@`)**: Only the teammate you explicitly `@mention` wakes up — zero broadcast waste;
 - **Control from your phone / iPad**: Open Happy on your phone to browse rooms, send prompts, upload photos (`+`), and switch the active commander with **0 extra LLM tokens**;
 - **Unlock free web quotas safely**: Turn your logged-in Gemini Web & Meta Muse quotas into local tools (saving generated images & videos straight to disk), with a **95% weekly free-quota circuit breaker** that never touches your paid balance.
 
 | Who You Are | Instant Wins |
 |---|---|
-| **👨‍💻 Developers & Power Users** | End 5-window juggling; appoint any engine as **👑 Commander** with full cross-dispatch; step away from your desk and keep steering tasks right from your phone via Happy. |
+| **👨‍💻 Developers & Power Users** | End 6-window juggling; appoint any engine as **👑 Commander** with full cross-dispatch; switch cleanly between **⚡ Act / 📋 Plan / 💬 Chat** modes; step away from your desk and keep steering tasks right from your phone via Happy. |
 | **🎬 Creators & Solo Builders** | Unlock **Gemini Web** & **Meta Muse** free/subscription web quotas (with Muse4AI multi-account switching), pull lossless images & videos straight to disk, and pair with DeepSeek/Muse for natural copywriting. |
 
 ---
@@ -74,14 +75,15 @@ Using **DeepSeek**, **Codex**, **Gemini Web**, **Antigravity**, and **Meta Muse*
 
 ---
 
-## Meet the Five Chibi Teammates
+## Meet the Six Chibi Teammates
 
-In `v0.1.4`, all five teammates share unified **2-head-tall chibi art & centered circular avatars** across desktop and mobile — hover over any card in a new desktop room to light up the **stage spotlight** and watch them dance!
+In `v0.1.5`, **Claude (`@claude` / `@cc`)** joins as the 6th engine with matching **2-head-tall chibi art**, alongside the new **Paper Ink editorial theme**, **⚡ Act / 📋 Plan / 💬 Chat** mode switcher, **automatic multi-agent room mirroring**, and **ACK + auto-tab hardening** for Gemini Web!
 
 | Teammate | Persona | Specialty | When to `@mention` |
 |---|---|---|---|
 | **Big Whale** (`@dsh`) | Blue whale maid | Fast Q&A, triage & task breakdown | Quick answers and first-pass review |
 | **White Dragon** (`@codex`) | Cool silver-haired dragon | Coding, refactoring & tests | Landing clean code changes in your repo |
+| **Claude** (`@claude` / `@cc`) | Orange-haired scholar with book | Deep coding & architecture review | Heavy implementation and thorough code review |
 | **Hakimi** (`@gemini`) | Heterochromatic cat-ear girl | Web search, long docs & image gen | Live web lookup, long files, or generating images |
 | **Starlight** (`@agy`) | Starlight purple cat-ear girl | Architecture & multi-file debugging | Complex engineering and overall coordination |
 | **Xiao Miu** (`@muse`) | Cream-eared girl with alpaca slippers | Deep research & natural copywriting | Comparisons, specs, and human-sounding writing |
@@ -121,16 +123,16 @@ Grab the latest build from **Assets** on the GitHub **[Releases](https://github.
 | **1. All-in-One Edition** | **One installer with everything bundled**: Command Room + embedded Happy Desktop (auto-downloads official `happy-agent`) + embedded Muse4AI + built-in Gemini browser. | **Most Windows users** and all **macOS (Apple Silicon & Intel) users**. |
 | **2. Windows Lite Edition** | **`<270 KB` native Windows shell**: borderlessly docks your **already installed** Happy, Muse4AI, and Chrome with instant startup and minimal RAM. | **Windows power users** who already maintain local apps and want ultra-lightweight docking. |
 
-### `v0.1.4` Package Guide
+### `v0.1.5` Package Guide
 
 | Your Machine | Download This File |
 |---|---|
-| **Windows (Recommended Installer)** | `Gods.Workhorse.Office.Setup.0.1.4.exe` (~150 MB) |
-| **Windows (Portable, No Install)** | `Gods.Workhorse.Office-0.1.4-win.zip` (extract & run `Gods Workhorse Office.exe`) |
-| **Mac · Apple Silicon (M1 / M2 / M3 / M4)** | `Gods.Workhorse.Office-0.1.4-arm64.dmg` (recommended) or `arm64-mac.zip` |
-| **Mac · Intel** | `Gods.Workhorse.Office-0.1.4.dmg` (recommended) or `-mac.zip` |
-| **Windows Lite (Full Portable Pack)** | `gods-workhorse-office-lite-win-x64-v0.1.4.zip` (~10.6 MB) |
-| **Windows Lite Shell Only (Existing Repo)** | `AgentHubShell-v0.1.4.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
+| **Windows (Recommended Installer)** | `Gods.Workhorse.Office.Setup.0.1.5.exe` (~150 MB) |
+| **Windows (Portable, No Install)** | `Gods.Workhorse.Office-0.1.5-win.zip` (extract & run `Gods Workhorse Office.exe`) |
+| **Mac · Apple Silicon (M1 / M2 / M3 / M4)** | `Gods.Workhorse.Office-0.1.5-arm64.dmg` (recommended) or `arm64-mac.zip` |
+| **Mac · Intel** | `Gods.Workhorse.Office-0.1.5.dmg` (recommended) or `-mac.zip` |
+| **Windows Lite (Full Portable Pack)** | `gods-workhorse-office-lite-win-x64-v0.1.5.zip` (~10.6 MB) |
+| **Windows Lite Shell Only (Existing Repo)** | `AgentHubShell-v0.1.5.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
 
 > **First-Launch Tips:**
 > - **Happy tab on a fresh machine**: The All-in-One app automatically downloads and SHA-256 verifies official `happy-agent` from `slopus/happy-agent` — just wait for the progress bar.

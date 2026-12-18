@@ -150,6 +150,76 @@ async function handleContentResponse(message) {
 
 // ── Tab management ──────────────────────────────────────────────
 
+async function refreshGeminiTabs() {
+  try {
+    const tabs = await chrome.tabs.query({ url: 'https://gemini.google.com/*' });
+    geminiTabIds = new Set(tabs.map((t) => t.id));
+    if (!focusedTabId || !geminiTabIds.has(focusedTabId)) {
+      const preferred = tabs.find((t) => t.active) || tabs[0];
+      focusedTabId = preferred?.id ?? null;
+    }
+    return tabs;
+  } catch {
+    return [];
+  }
+}
+
+function sendExtensionStatus(action = 'status') {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const version = chrome.runtime.getManifest?.().version || 'unknown';
+  try {
+    ws.send(JSON.stringify({
+      action,
+      role: 'extension',
+      version,
+      hasGeminiTab: geminiTabIds.size > 0,
+      tabCount: geminiTabIds.size,
+    }));
+  } catch {}
+}
+
+async function waitForTabReady(tabId, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (tab?.status === 'complete' && tab.url?.startsWith('https://gemini.google.com')) {
+        await new Promise((r) => setTimeout(r, 1500));
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return false;
+}
+
+async function ensureGeminiTab() {
+  const tabs = await refreshGeminiTabs();
+  if (focusedTabId !== null && geminiTabIds.has(focusedTabId)) {
+    return focusedTabId;
+  }
+  if (tabs.length > 0) {
+    focusedTabId = tabs[0].id;
+    return focusedTabId;
+  }
+  // Auto-open a Gemini tab instead of failing with "No Gemini tab open".
+  try {
+    const created = await chrome.tabs.create({ url: 'https://gemini.google.com/app', active: false });
+    if (!created?.id) return null;
+    geminiTabIds.add(created.id);
+    focusedTabId = created.id;
+    chrome.tabs.update(created.id, { autoDiscardable: false }).catch(() => {});
+    sendExtensionStatus('status');
+    await waitForTabReady(created.id, 15000);
+    return created.id;
+  } catch (err) {
+    console.warn('[Bridge BG] Auto-open Gemini tab failed:', err);
+    return null;
+  }
+}
+
 function trackTab(tabId, url) {
   const isGemini = url && url.startsWith('https://gemini.google.com');
   const had = geminiTabIds.has(tabId);
@@ -162,11 +232,13 @@ function trackTab(tabId, url) {
     if (focusedTabId === null) {
       focusedTabId = tabId;
     }
+    sendExtensionStatus('status');
   } else if (!isGemini && had) {
     geminiTabIds.delete(tabId);
     if (focusedTabId === tabId) {
       focusedTabId = geminiTabIds.values().next().value || null;
     }
+    sendExtensionStatus('status');
   }
 }
 
@@ -181,19 +253,15 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  geminiTabIds.delete(tabId);
+  const had = geminiTabIds.delete(tabId);
   if (focusedTabId === tabId) {
     focusedTabId = geminiTabIds.values().next().value || null;
   }
+  if (had) sendExtensionStatus('status');
 });
 
 // Initial scan of already-open Gemini tabs
-chrome.tabs.query({ url: 'https://gemini.google.com/*' }).then((tabs) => {
-  for (const tab of tabs) {
-    geminiTabIds.add(tab.id);
-    if (focusedTabId === null) focusedTabId = tab.id;
-  }
-});
+void refreshGeminiTabs();
 
 // ── WebSocket connection to local server ────────────────────────
 
@@ -202,10 +270,10 @@ function connect() {
 
   ws = new WebSocket('ws://127.0.0.1:8085');
 
-  ws.onopen = () => {
+  ws.onopen = async () => {
     console.log('[Bridge BG] WebSocket connected');
-    const version = chrome.runtime.getManifest?.().version || 'unknown';
-    ws.send(JSON.stringify({ action: 'identify', role: 'extension', version }));
+    await refreshGeminiTabs();
+    sendExtensionStatus('identify');
     if (pendingResponseObj) {
       console.log('[Bridge BG] Sending pending response for req', pendingResponseObj.requestId);
       ws.send(JSON.stringify(pendingResponseObj));
@@ -228,12 +296,14 @@ function connect() {
     if (data.action === 'ask') {
       pendingResponseObj = null;
       try {
-        // Use the focused tab, or fall back to any available Gemini tab
-        let tabId = focusedTabId;
-        if (tabId === null || !geminiTabIds.has(tabId)) {
-          tabId = geminiTabIds.values().next().value;
-          if (tabId) focusedTabId = tabId;
-        }
+        // Immediate ACK so bridge-daemon knows this extension socket is alive.
+        try {
+          ws.send(JSON.stringify({ action: 'ack', requestId: data.requestId }));
+        } catch {}
+
+        // Always re-query live tabs (MV3 service worker may have just woken up)
+        // and auto-open Gemini if no tab exists.
+        const tabId = await ensureGeminiTab();
 
         if (!tabId) {
           ws.send(JSON.stringify({
@@ -399,17 +469,14 @@ function ensureKeepaliveAlarm() {
 if (chrome.alarms?.onAlarm) {
   chrome.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name !== 'bridge-keepalive') return;
-    chrome.tabs.query({ url: 'https://gemini.google.com/*' }).then((tabs) => {
-      geminiTabIds = new Set(tabs.map((t) => t.id));
-      if (!focusedTabId || !geminiTabIds.has(focusedTabId)) {
-        focusedTabId = tabs[0]?.id ?? null;
+    void refreshGeminiTabs().then(() => {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        connect();
+      } else {
+        sendExtensionStatus('status');
+        try { ws.send(JSON.stringify({ action: 'ping' })); } catch {}
       }
-    }).catch(() => {});
-    if (!ws || ws.readyState !== WebSocket.OPEN) {
-      connect();
-    } else {
-      try { ws.send(JSON.stringify({ action: 'ping' })); } catch {}
-    }
+    });
   });
 }
 

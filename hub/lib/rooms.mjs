@@ -103,13 +103,19 @@ export class RoomStore {
   normalizeLoadedRoom(room) {
     if (!room || typeof room !== "object" || typeof room.id !== "string") return null;
     const messages = Array.isArray(room.messages) ? room.messages : [];
+    let members = Array.isArray(room.members)
+      ? [...new Set(room.members.filter((m) => ENGINE_SET.has(m)))]
+      : [...ENGINE_IDS];
+    // Smoothly upgrade legacy default full-roster rooms (all 5 v0.1.4 engines) to include claude.
+    const LEGACY_FIVE = ["codex", "agy", "dsh", "gemini_web", "muse-ops"];
+    if (!members.includes("claude") && LEGACY_FIVE.every((id) => members.includes(id))) {
+      members = [...members, "claude"];
+    }
     return {
       id: room.id,
       name: typeof room.name === "string" && room.name ? room.name : "未命名房间",
       cwd: typeof room.cwd === "string" && room.cwd ? room.cwd : this.defaultCwd,
-      members: Array.isArray(room.members)
-        ? [...new Set(room.members.filter((m) => ENGINE_SET.has(m)))]
-        : [...ENGINE_IDS],
+      members,
       createdAt: typeof room.createdAt === "string" ? room.createdAt : new Date().toISOString(),
       updatedAt: typeof room.updatedAt === "string" ? room.updatedAt : new Date().toISOString(),
       messages,

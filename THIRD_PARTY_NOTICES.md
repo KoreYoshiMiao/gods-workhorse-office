@@ -5,7 +5,7 @@
 1. **cospan** — Cross-harness agent orchestration CLI & MCP server
    - Repository: https://github.com/keli-wen/cospan
    - License: MIT
-   - Usage: Installed directly by users (or via the Plugin Hub); invoked for local multi-engine dispatch (`codex`, `dsh`, `agy`).
+   - Usage: Installed directly by users (or via the Plugin Hub); invoked for local multi-engine dispatch (`codex`, `claude`, `dsh`, `agy`).
 
 2. **GemBridge** — Local HTTPS/MCP task gateway for cloud AI web clients
    - Repository: https://github.com/mingzi206-gh/GemBridge
@@ -34,4 +34,4 @@
 7. **Community AI Mascot Artwork (`assets/mascots/`, `assets/icon.*`, `docs/images/`, `docs/screenshots/`)** — **Non-Commercial / CC BY-NC-SA 4.0**
    - Source repositories: [savanna0425/llm-pet](https://github.com/savanna0425/llm-pet) and [lokicorvus/crosspet](https://github.com/lokicorvus/crosspet)
    - Original character artists & attribution: **ZipZipPipe** (Bilibili), **上善 / 上善无形** (`CC BY-NC-SA 4.0`, DeepSeek whale-maid concept), plus **CrossPet** & **llm-pet** community sprite contributors.
-   - Scope & License: While all source code of `agenthub-mesh` is licensed under the MIT License, the community mascot illustrations and derivative icons/banners/screenshots containing these characters (`assets/mascots/`, `assets/icon.*`, `docs/images/` excluding `wechat-group-qr.png`, and `docs/screenshots/`) are fan-art assets subject to attribution and **non-commercial use only** (`CC BY-NC-SA 4.0`; see `assets/mascots/NOTICE-LLM-PET.md` and `assets/mascots/LICENSE.md`). They are unaffiliated with OpenAI, Google, DeepSeek, or Meta Muse.
+   - Scope & License: While all source code of `agenthub-mesh` is licensed under the MIT License, the community mascot illustrations and derivative icons/banners/screenshots containing these characters (`assets/mascots/`, `assets/icon.*`, `docs/images/` excluding `wechat-group-qr.png`, and `docs/screenshots/`) are fan-art assets subject to attribution and **non-commercial use only** (`CC BY-NC-SA 4.0`; see `assets/mascots/NOTICE-LLM-PET.md` and `assets/mascots/LICENSE.md`). They are unaffiliated with OpenAI, Anthropic, Google, DeepSeek, or Meta Muse.
