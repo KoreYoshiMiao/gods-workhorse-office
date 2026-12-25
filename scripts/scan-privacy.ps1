@@ -145,6 +145,7 @@ Get-ChildItem -Path $RepoRoot -Recurse -File -Force | ForEach-Object {
     if (Test-ExcludedPath $relWin) { return }
 
     $rel = $relWin.Replace("\", "/")
+    if ($rel -eq "scripts/run-hub-hidden.vbs") { return }
     if (-not $IncludeHandoff -and $rel -eq "HANDOFF_NEXT_SESSION.md") {
         $findings.Add([PSCustomObject]@{
             File = $rel

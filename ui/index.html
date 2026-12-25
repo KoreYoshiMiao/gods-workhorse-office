@@ -8,7 +8,7 @@
   <title>上帝的牛马办公室 — AgentHub Mesh</title>
   <link rel="icon" type="image/png" href="/assets/icon.png?v=4" />
   <link rel="apple-touch-icon" href="/assets/icon.png?v=4" />
-  <link rel="stylesheet" href="./styles.css?v=9" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
 </head>
 <body>
   <div id="app" class="app">
@@ -42,6 +42,15 @@
           <i class="nav-dot" data-dot="happy" aria-hidden="true"></i>
         </button>
 
+        <button class="nav-tab" data-tab="muse" type="button">
+          <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="14" rx="2.5"/><path d="M8 20h8"/><path d="M12 18v2"/><path d="m9.5 11 1.7 1.7L14.5 9.3"/>
+          </svg>
+          <span class="nav-label">Muse 桌面端</span>
+          <span class="nav-short">Meta</span>
+          <i class="nav-dot" data-dot="muse" aria-hidden="true"></i>
+        </button>
+
         <button class="nav-tab" data-tab="muse4ai" type="button">
           <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 3l1.9 4.9L19 9.8l-4.5 2.4L12.6 17l-1.9-4.8L6 9.8l4.5-1.9z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>
@@ -55,7 +64,7 @@
           <svg class="nav-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14.5 14.5 0 0 0 0 18 14.5 14.5 0 0 0 0-18z"/>
           </svg>
-          <span class="nav-label">Gemini 网页端</span>
+          <span class="nav-label">Gemini 桌面端</span>
           <span class="nav-short">Gemini</span>
           <i class="nav-dot" data-dot="gemini" aria-hidden="true"></i>
         </button>
@@ -244,6 +253,39 @@
         </div>
       </section>
 
+      <!-- 视图 2.5：Muse 桌面端（官方 Meta Muse） -->
+      <section class="view view-dock" data-view="muse" aria-label="Muse 桌面端贴合" hidden>
+        <div class="dock-stage">
+          <header class="dock-toolbar">
+            <div class="dock-app">
+              <span class="dock-avatar" data-dock-avatar="muse-ops"></span>
+              <div class="dock-app-copy">
+                <strong>Muse 桌面端</strong>
+                <span class="muted dock-sub">
+                  <span class="dock-sub-legacy" data-dock-sub-legacy="muse">官方 Meta Muse · 原生窗口贴合</span>
+                  <span class="dock-sub-electron" data-dock-sub-electron="muse">官方 Meta Muse · 桌面端贴合</span>
+                </span>
+              </div>
+              <span class="pill" id="dock-status-muse" data-tone="muted">待贴合</span>
+            </div>
+            <div class="dock-actions">
+              <button class="btn btn-ghost" type="button" data-dock-action="launch" data-dock="muse">启动 / 贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="reattach" data-dock="muse">重新贴合</button>
+              <button class="btn btn-ghost" type="button" data-dock-action="undock" data-dock="muse">独立窗口</button>
+            </div>
+          </header>
+          <div class="dock-viewport" id="dock-viewport-muse" data-dock="muse">
+            <div class="dock-placeholder">
+              <span class="dock-hero-avatar" data-dock-hero="muse-ops"></span>
+              <h3 id="dock-title-muse">Muse 桌面端</h3>
+              <p class="dock-placeholder-shell" id="dock-desc-muse">正在检测本机官方 Meta Muse 窗口；若未启动或在后台，点击下方按钮立即唤起并贴合。</p>
+              <p class="dock-placeholder-browser">当前在浏览器中预览：原生窗口贴合需通过桌面壳（Windows <code>AgentHubShell.exe</code> / macOS <code>上帝的牛马办公室.app</code>）启动。</p>
+              <button class="btn btn-primary dock-cta" type="button" data-dock-action="launch" data-dock="muse">启动并贴合 Muse 桌面端</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 视图 3：Muse4AI -->
       <section class="view view-dock" data-view="muse4ai" aria-label="Muse4AI 贴合" hidden>
         <div class="dock-stage">
@@ -278,16 +320,16 @@
         </div>
       </section>
 
-      <!-- 视图 4：Gemini 网页端 -->
-      <section class="view view-dock" data-view="gemini" aria-label="Gemini 网页端贴合" hidden>
+      <!-- 视图 4：Gemini 桌面端 -->
+      <section class="view view-dock" data-view="gemini" aria-label="Gemini 桌面端贴合" hidden>
         <div class="dock-stage">
           <header class="dock-toolbar">
             <div class="dock-app">
               <span class="dock-avatar" data-dock-avatar="gemini_web"></span>
               <div class="dock-app-copy">
-                <strong>Gemini 网页端</strong>
+                <strong>Gemini 桌面端</strong>
                 <span class="muted dock-sub">
-                  <span class="dock-sub-legacy" data-dock-sub-legacy="gemini">复用本机 Chrome 登录态与扩展</span>
+                  <span class="dock-sub-legacy" data-dock-sub-legacy="gemini">原生窗口贴合 · 任务模式与自动落盘（可设 AGENTHUB_GEMINI_MODE=chrome 回退）</span>
                   <span class="dock-sub-electron" data-dock-sub-electron="gemini">内置浏览器 · 网页直连桥接</span>
                 </span>
               </div>
@@ -302,8 +344,8 @@
           <div class="dock-viewport" id="dock-viewport-gemini" data-dock="gemini">
             <div class="dock-placeholder">
               <span class="dock-hero-avatar" data-dock-hero="gemini_web"></span>
-              <h3 id="dock-title-gemini">Gemini 网页端</h3>
-              <p class="dock-placeholder-shell" id="dock-desc-gemini">直接调用本机已登录的 Chrome 打开独立 Gemini 应用窗口，免重登并共享已装扩展。</p>
+              <h3 id="dock-title-gemini">Gemini 桌面端</h3>
+              <p class="dock-placeholder-shell" id="dock-desc-gemini">直接贴合本机官方 Gemini 桌面端（自动排除 540×500 迷你小窗），支持任务模式与图片/视频自动落盘；如需回退 Chrome 网页窗可设 <code>AGENTHUB_GEMINI_MODE=chrome</code>。</p>
               <p class="dock-placeholder-browser">当前在浏览器中预览：原生窗口贴合需通过桌面壳（Windows <code>AgentHubShell.exe</code> / macOS <code>上帝的牛马办公室.app</code>）启动。</p>
               <button class="btn btn-primary dock-cta" type="button" data-dock-action="launch" data-dock="gemini">打开并贴合 Gemini</button>
             </div>
@@ -385,6 +427,6 @@
     <div class="noscript">AgentHub Mesh 需要启用 JavaScript 才能运行。</div>
   </noscript>
 
-  <script type="module" src="./app.js?v=9"></script>
+  <script type="module" src="/app.js?v=9"></script>
 </body>
 </html>

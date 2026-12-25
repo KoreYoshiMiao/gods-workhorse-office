@@ -1,0 +1,1 @@
+{"name":"agenthub-local-tool-engine","private":true,"version":"1.0.0","description":"Managed gemini-local-master-hub runtime for AgentHub Mesh","dependencies":{"gemini-local-master-hub":"^2.11.5"}}

@@ -33,6 +33,24 @@
   }
 
   runtime.sendMessage = (message, callback) => {
+    if (message && message.action === "bgSleep") {
+      const clamped = Math.max(0, Math.min(Number(message.ms) || 0, 30000));
+      const done = () => {
+        if (typeof callback === "function") {
+          try {
+            callback({ ok: true });
+          } catch {
+            // ignore
+          }
+        }
+      };
+      if (typeof window.__agenthubGeminiHost?.sleep === "function") {
+        Promise.resolve(window.__agenthubGeminiHost.sleep(clamped)).then(done, done);
+      } else {
+        setTimeout(done, clamped);
+      }
+      return;
+    }
     try {
       window.__agenthubGeminiHost?.postMessage?.(message);
     } catch (error) {

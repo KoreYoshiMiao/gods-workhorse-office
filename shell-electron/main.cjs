@@ -521,11 +521,18 @@ function buildContentView(tabId) {
   }
 
   const view = new WebContentsView({ webPreferences });
-  if (tabId === "gemini" && chromeUserAgent) {
+  if (tabId === "gemini") {
     try {
-      view.webContents.setUserAgent(chromeUserAgent);
-    } catch (error) {
-      log("warn", `Unable to apply Gemini User-Agent: ${error?.message || error}`);
+      view.webContents.setBackgroundThrottling(false);
+    } catch {
+      // ignore
+    }
+    if (chromeUserAgent) {
+      try {
+        view.webContents.setUserAgent(chromeUserAgent);
+      } catch (error) {
+        log("warn", `Unable to apply Gemini User-Agent: ${error?.message || error}`);
+      }
     }
   }
   return view;
@@ -647,6 +654,25 @@ function removeViewsFromHost(runtime) {
   runtime.hostWindow = null;
 }
 
+function parkGeminiViewOffscreen(runtime) {
+  if (!runtime?.view) return;
+  const width = Math.max(960, Math.round(runtime.lastViewport?.w || appState.viewport?.w || 1200));
+  const height = Math.max(680, Math.round(runtime.lastViewport?.h || appState.viewport?.h || 800));
+  try {
+    if (mainWindow && !mainWindow.isDestroyed() && runtime.hostWindow !== mainWindow && !runtime.detached) {
+      mainWindow.contentView.addChildView(runtime.view);
+      runtime.hostWindow = mainWindow;
+    }
+    runtime.view.setBounds({ x: -12000, y: 0, width, height });
+    setVisible(runtime.view, true);
+    if (runtime.view.webContents && !runtime.view.webContents.isDestroyed()) {
+      runtime.view.webContents.setBackgroundThrottling(false);
+    }
+  } catch {
+    setVisible(runtime.view, false);
+  }
+}
+
 function mountTabInMain(tabId, { visible }) {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   const runtime = ensureTab(tabId);
@@ -670,7 +696,11 @@ function mountTabInMain(tabId, { visible }) {
 
   if (!visible || appState.modalVisible) {
     setVisible(bar, false);
-    setVisible(content, false);
+    if (tabId === "gemini") {
+      parkGeminiViewOffscreen(runtime);
+    } else {
+      setVisible(content, false);
+    }
     runtime.attached = false;
     return true;
   }
@@ -701,7 +731,11 @@ function layoutTabInMain(tabId, rawViewport) {
 
   if (appState.modalVisible || viewport.h <= barHeight + 1 || viewport.w < 2) {
     setVisible(runtime.bar, false);
-    setVisible(runtime.view, false);
+    if (tabId === "gemini") {
+      parkGeminiViewOffscreen(runtime);
+    } else {
+      setVisible(runtime.view, false);
+    }
     runtime.attached = false;
     return false;
   }
@@ -761,7 +795,11 @@ function hideAllMainDockedViews() {
   for (const runtime of tabRecords.values()) {
     if (runtime.detached) continue;
     setVisible(runtime.bar, false);
-    setVisible(runtime.view, false);
+    if (runtime.id === "gemini") {
+      parkGeminiViewOffscreen(runtime);
+    } else {
+      setVisible(runtime.view, false);
+    }
     runtime.attached = false;
   }
 }
@@ -1215,6 +1253,9 @@ async function resolveGeminiImages(rawImages) {
 async function handleGeminiAsk({ prompt, requestId }) {
   if (!geminiBridgeClient) return;
   const runtime = ensureTab("gemini");
+  if (!runtime.attached && !runtime.detached) {
+    parkGeminiViewOffscreen(runtime);
+  }
   void ensureTabLoaded("gemini");
   const ready = await waitForGeminiReady(runtime, 20_000);
   if (!ready) {
@@ -1669,6 +1710,41 @@ function registerIpcHandlers() {
     const runtime = tabRecords.get("gemini");
     if (!runtime?.view?.webContents || event.sender.id !== runtime.view.webContents.id) return;
     void handleGeminiResponse(payload);
+  });
+
+  ipcMain.handle("agenthub:gemini-sleep", async (_event, ms) => {
+    const clamped = Math.max(0, Math.min(Number(ms) || 0, 30_000));
+    if (clamped > 0) {
+      await new Promise((resolve) => setTimeout(resolve, clamped));
+    }
+    return { ok: true };
+  });
+
+  ipcMain.handle("agenthub:gemini-native-submit", async (event, coords) => {
+    const runtime = tabRecords.get("gemini");
+    const contents = runtime?.view?.webContents;
+    if (!contents || contents.isDestroyed() || event.sender.id !== contents.id) {
+      return { ok: false };
+    }
+    try {
+      contents.setBackgroundThrottling(false);
+      const x = Math.round(Number(coords?.x));
+      const y = Math.round(Number(coords?.y));
+      if (Number.isFinite(x) && Number.isFinite(y) && x > 0 && y > 0) {
+        contents.sendInputEvent({ type: "mouseMove", x, y });
+        contents.sendInputEvent({ type: "mouseDown", x, y, button: "left", clickCount: 1 });
+        await new Promise((r) => setTimeout(r, 40));
+        contents.sendInputEvent({ type: "mouseUp", x, y, button: "left", clickCount: 1 });
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      contents.sendInputEvent({ type: "keyDown", keyCode: "Return" });
+      contents.sendInputEvent({ type: "char", keyCode: "Return" });
+      contents.sendInputEvent({ type: "keyUp", keyCode: "Return" });
+      return { ok: true };
+    } catch (error) {
+      log("warn", `Gemini native submit failed: ${error?.message || error}`);
+      return { ok: false };
+    }
   });
 }
 

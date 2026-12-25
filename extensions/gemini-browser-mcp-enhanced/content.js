@@ -292,6 +292,20 @@ async function doInject(prompt, requestId) {
         await waitForSubmission(2000);
       }
     }
+
+    if (!isSubmitted() && typeof window.__agenthubGeminiHost?.nativeSubmit === "function") {
+      console.log("[Gemini Bridge] Trying Electron native trusted input submit fallback");
+      const targetBtn = findSendButton(liveInput);
+      const rect = targetBtn?.getBoundingClientRect?.();
+      const coords =
+        rect && rect.width > 0 && rect.height > 0
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+          : {};
+      try {
+        await window.__agenthubGeminiHost.nativeSubmit(coords);
+      } catch {}
+      await waitForSubmission(3000);
+    }
   }
 
   if (!isSubmitted()) {
@@ -484,6 +498,20 @@ async function waitForSendButton(inputEl, timeoutMs) {
 async function setPromptText(inputEl, prompt) {
   inputEl.focus();
 
+  try {
+    if (inputEl.isContentEditable) {
+      const sel = window.getSelection();
+      if (sel) {
+        const range = document.createRange();
+        range.selectNodeContents(inputEl);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } else if (typeof inputEl.select === "function") {
+      inputEl.select();
+    }
+  } catch {}
+
   const beforeInput = {
     bubbles: true,
     cancelable: true,
@@ -505,7 +533,22 @@ async function setPromptText(inputEl, prompt) {
 
   const readText = () => String(inputEl.innerText || inputEl.value || "").trim();
   const probe = prompt.trim().slice(0, 20);
+
   if (!inserted || (probe && !readText().includes(probe))) {
+    try {
+      const dt = new DataTransfer();
+      dt.setData("text/plain", prompt);
+      const pasteEvt = new ClipboardEvent("paste", {
+        bubbles: true,
+        cancelable: true,
+        clipboardData: dt,
+      });
+      inputEl.dispatchEvent(pasteEvt);
+      await sleep(120);
+    } catch {}
+  }
+
+  if (probe && !readText().includes(probe)) {
     if (inputEl.isContentEditable) {
       inputEl.textContent = prompt;
     } else {

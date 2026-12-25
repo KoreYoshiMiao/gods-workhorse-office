@@ -129,6 +129,7 @@ class GeminiBridgeClient extends EventEmitter {
       if (message.action === "ask") {
         const prompt = typeof message.prompt === "string" ? message.prompt : String(message.prompt ?? "");
         if (!prompt.trim() || message.requestId === undefined) return;
+        this.send({ action: "ack", requestId: message.requestId });
         this.emit("ask", { prompt, requestId: message.requestId });
         return;
       }

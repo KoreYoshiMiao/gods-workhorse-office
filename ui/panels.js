@@ -395,15 +395,18 @@ export function applyHealthUi(health, agentSnapshot, lang = "zh") {
   const proc = health.processes || {};
   const gb = health.gemBridge || {};
 
-  if (!gem.online) {
-    setSvc("svc-gemini", "muted", en ? "Gemini Bridge Offline" : "Gemini 桥离线");
-    setNavDot("gemini", "off");
-  } else if (gem.busy) {
-    setSvc("svc-gemini", "busy", en ? "Gemini Generating" : "Gemini 生成中");
+  if (gem.busy) {
+    setSvc("svc-gemini", gem.online ? "busy" : "muted", en ? "Gemini Generating" : "Gemini 生成中");
     setNavDot("gemini", "busy");
   } else if (gem.extensionConnected) {
     setSvc("svc-gemini", "ok", en ? "Gemini Bridge Live" : "Gemini 桥已连扩展");
     setNavDot("gemini", "ok");
+  } else if (proc.geminiDesktop) {
+    setSvc("svc-gemini", gem.online ? "ok" : "muted", gem.online ? (en ? "Gemini Desktop Live" : "Gemini 桌面端在线") : (en ? "Gemini Bridge Offline" : "Gemini 桥离线"));
+    setNavDot("gemini", "ok");
+  } else if (!gem.online) {
+    setSvc("svc-gemini", "muted", en ? "Gemini Bridge Offline" : "Gemini 桥离线");
+    setNavDot("gemini", "off");
   } else {
     setSvc("svc-gemini", "warn", en ? "Gemini Waiting Ext" : "Gemini 待连扩展");
     setNavDot("gemini", "warn");
@@ -418,6 +421,7 @@ export function applyHealthUi(health, agentSnapshot, lang = "zh") {
     setSvc("svc-muse", "ok", en ? `Muse ${pct}% Left` : `Muse 周余 ${pct}%`);
   }
 
+  setNavDot("muse", proc.museDesktop ? "ok" : "off");
   if (muse.blocked) setNavDot("muse4ai", "warn");
   else if (proc.muse4ai || muse.online) setNavDot("muse4ai", "ok");
   else setNavDot("muse4ai", "off");

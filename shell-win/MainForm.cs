@@ -117,7 +117,7 @@ namespace AgentHubShell
             ResizeEnd += OnResizeEnd;
             LocationChanged += delegate
             {
-                if (!_closing)
+                if (!_closing && WindowState != FormWindowState.Minimized)
                 {
                     _windowDocker.RefreshGeometry();
                 }
@@ -126,8 +126,13 @@ namespace AgentHubShell
             {
                 if (!_closing)
                 {
-                    _windowDocker.RefreshGeometry();
-                    ScheduleGeometrySync();
+                    bool minimized = WindowState == FormWindowState.Minimized;
+                    _windowDocker.SetOwnerMinimized(minimized);
+                    if (!minimized)
+                    {
+                        _windowDocker.RefreshGeometry();
+                        ScheduleGeometrySync();
+                    }
                 }
             };
             Activated += delegate
@@ -277,6 +282,10 @@ namespace AgentHubShell
                         ? "God's Workhorse Office — AgentHub Mesh"
                         : "上帝的牛马办公室 — AgentHub Mesh";
                 }
+                else if (string.Equals(messageType, "wakeGemini", StringComparison.Ordinal))
+                {
+                    _windowDocker.PulseWakeGemini();
+                }
             }
             catch (Exception exception)
             {
@@ -338,7 +347,7 @@ namespace AgentHubShell
 
         private void HandleLaunchAll()
         {
-            string[] targets = new string[] { "happy", "muse4ai", "gemini" };
+            string[] targets = new string[] { "happy", "muse", "muse4ai", "gemini" };
             foreach (string target in targets)
             {
                 if (_windowDocker.IsDetached(target))

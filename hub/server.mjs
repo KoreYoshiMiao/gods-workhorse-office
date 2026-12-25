@@ -12,7 +12,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
@@ -31,8 +31,19 @@ import {
 import { PluginService } from "./lib/plugins.mjs";
 import { readHappyConfig, updateHappyConfig } from "./lib/happy-config.mjs";
 import { CospanWatcher } from "./lib/cospan-watcher.mjs";
+import { MuseWatcher } from "./lib/muse-watcher.mjs";
 import { TranscriptWatcher } from "./lib/transcript-watcher.mjs";
 import { HappySyncBridge } from "./lib/happy-sync.mjs";
+import { createManagedToolEngine } from "./lib/managed-tool-engine.mjs";
+import { createRemoteGateway } from "./lib/remote-gateway.mjs";
+import { createDesktopInbox, DEFAULT_INBOX_FILE } from "./lib/desktop-inbox.mjs";
+import {
+  getDesktopBridgeStatus,
+  ensureDesktopAppReady,
+  dispatchToDesktopAgent,
+  DEFAULT_RECEIPTS_DIR,
+  relaunchGeminiWithAccessibility,
+} from "../services/desktop-agent-bridge/bridge.mjs";
 
 // Ensure Node fetch to 127.0.0.1 services is never hijacked by Clash/system HTTP_PROXY,
 // while preserving proxy variables for child git/cospan processes that access the internet.
@@ -57,7 +68,24 @@ const PICTURES_DIR = path.join(REPO_ROOT, "pictures");
 const ROOMS_FILE = path.join(__dirname, "data", "rooms.json");
 const COSPAN_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_COSPAN_TIMEOUT_MS, 1_200_000);
 const GEMINI_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_GEMINI_TIMEOUT_MS, 620_000);
-const MEDIA_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+const MEDIA_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4"]);
+
+// Embedded remote gateway (replaces the old scripts/office-public-proxy.mjs).
+// On by default; set OFFICE_REMOTE_GATEWAY=0 to disable.
+const REMOTE_GATEWAY_ENABLED = process.env.OFFICE_REMOTE_GATEWAY !== "0";
+const GATEWAY_PORT = parsePort(process.env.OFFICE_GATEWAY_PORT, 47881);
+const DATA_DIR = path.join(__dirname, "data");
+
+// Loop guard: a dispatch may chain at most this many hops (A -> B -> C -> D),
+// and must never bounce back to an engine already visited on the same trace.
+const MAX_DISPATCH_HOPS = 3;
+
+// Desktop engines share the 6-mascot roster with their Web/ops counterparts;
+// only the mascot state light is mapped, stored messages keep the real engine.
+const MASCOT_ENGINE = Object.freeze({
+  gemini_desktop: "gemini_web",
+  muse_desktop: "muse-ops",
+});
 
 function parsePositiveInt(raw, fallback) {
   if (raw === undefined || raw === "") return fallback;
@@ -96,11 +124,27 @@ const roomStore = new RoomStore({
 });
 roomStore.init();
 
+// 牛马工作室收件箱队列（Meta Muse / Gemini 桌面端的异步任务收件箱）。
+// 默认持久化到 ~/.agenthub-mesh/desktop-inbox.json（可用 AGENTHUB_DESKTOP_INBOX_FILE 覆盖）。
+const desktopInbox = createDesktopInbox({
+  filePath: process.env.AGENTHUB_DESKTOP_INBOX_FILE || DEFAULT_INBOX_FILE,
+});
+
 const pluginService = new PluginService({
   repoRoot: REPO_ROOT,
   servicesRoot: path.join(REPO_ROOT, "services"),
   extensionsRoot: path.join(REPO_ROOT, "extensions"),
   hubPort: HUB_PORT,
+  // After the managed local tool engine package is upgraded, hot-restart it.
+  onLocalToolEngineUpgraded: async () => {
+    if (!managedToolEngine) return { ok: false, error: "managed tool engine not initialized" };
+    try {
+      await managedToolEngine.restart();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) };
+    }
+  },
 });
 
 const activeCounts = new Map();
@@ -127,6 +171,14 @@ const cospanWatcher = new CospanWatcher({
   eventBus: eventHub,
   fallbackCwd: REPO_ROOT,
   onAgentState: applyMirrorAgentState,
+});
+
+// Passive read-only mirror for MuseStudio employee_tasks & hotspot-radar/memory briefs.
+const museWatcher = new MuseWatcher({
+  roomStore,
+  eventBus: eventHub,
+  fallbackCwd: REPO_ROOT,
+  stateFile: path.join(__dirname, "data", "muse-watcher-state.json"),
 });
 
 // Layer 3 auto-room: watch Antigravity local transcripts for multi-agent work
@@ -213,33 +265,61 @@ const ENGINE_ALIASES = {
   claude: ["claude", "cc", "claude-code", "克劳德"],
   dsh: ["dsh", "deepseek", "大肥鱼"],
   agy: ["agy", "antigravity", "anti-gravity", "反重力"],
-  gemini_web: ["gemini_web", "gemini", "网页gemini", "哈基米"],
-  "muse-ops": ["muse-ops", "muse", "小缪"],
+  gemini_web: ["gemini_web", "网页gemini", "gemini", "哈基米", "gemini_desktop", "gemini-desktop", "哈基米桌面", "gemini桌面"],
+  "muse-ops": ["muse-ops", "小缪员工", "多员工", "muse", "小缪", "muse_desktop", "muse-desktop", "meta-muse", "小缪桌面", "muse桌面"],
 };
 
 const MENTION_PATTERNS = [
-  { id: "codex", re: /[@＠]codex(?![A-Za-z0-9_-])/gi },
-  { id: "claude", re: /[@＠](?:claude-code|claude|cc|克劳德)(?![A-Za-z0-9_-])/gi },
-  { id: "dsh", re: /[@＠](?:dsh|deepseek|大肥鱼)(?![A-Za-z0-9_-])/gi },
-  { id: "agy", re: /[@＠](?:agy|antigravity|anti-gravity|反重力)(?![A-Za-z0-9_-])/gi },
+  { id: "codex", channel: null, re: /[@＠]codex(?![A-Za-z0-9_-])/gi },
+  { id: "claude", channel: null, re: /[@＠](?:claude-code|claude|cc|克劳德)(?![A-Za-z0-9_-])/gi },
+  { id: "dsh", channel: null, re: /[@＠](?:dsh|deepseek|大肥鱼)(?![A-Za-z0-9_-])/gi },
+  { id: "agy", channel: null, re: /[@＠](?:agy|antigravity|anti-gravity|反重力)(?![A-Za-z0-9_-])/gi },
+  // 哈基米槽位 (gemini_web): 默认走桌面端，@gemini_web / @网页gemini 显式直连 8086 网页备选
   {
     id: "gemini_web",
-    re: /[@＠](?:gemini_web|网页gemini|哈基米|gemini)(?![A-Za-z0-9_-])/gi,
+    channel: "web",
+    re: /[@＠](?:gemini_web|网页gemini)(?![A-Za-z0-9_\u4e00-\u9fa5-])/gi,
   },
-  { id: "muse-ops", re: /[@＠](?:muse-ops|muse|小缪)(?![A-Za-z0-9_-])/gi },
+  {
+    id: "gemini_web",
+    channel: "desktop",
+    re: /[@＠](?:gemini_desktop|gemini-desktop|gemini桌面|哈基米桌面|哈基米|gemini)(?![A-Za-z0-9_\u4e00-\u9fa5-])/gi,
+  },
+  // 小缪槽位 (muse-ops): 默认走 Meta Muse 桌面端；@小缪:<handle> / @muse:<handle> 路由到指定多员工岗位；@muse-ops / @小缪员工 / @多员工 直连 47822 多员工池
+  {
+    id: "muse-ops",
+    channel: "multi-employee",
+    captureEmployee: true,
+    re: /[@＠](?:小缪|muse):([A-Za-z0-9][A-Za-z0-9_-]*)(?![A-Za-z0-9_\u4e00-\u9fa5-])/gi,
+  },
+  {
+    id: "muse-ops",
+    channel: "multi-employee",
+    re: /[@＠](?:muse-ops|小缪员工|多员工)(?![A-Za-z0-9_\u4e00-\u9fa5-])/gi,
+  },
+  {
+    id: "muse-ops",
+    channel: "desktop",
+    re: /[@＠](?:muse_desktop|muse-desktop|meta-muse|小缪桌面|muse桌面|小缪|muse)(?![A-Za-z0-9_\u4e00-\u9fa5-:])/gi,
+  },
 ];
 
 const NO_MENTION_HINT =
-  "请用 @codex / @claude / @dsh / @反重力 / @哈基米 / @小缪 指定一个引擎；" +
-  "系统严格按 @ 路由，绝不会向全部 6 个引擎广播。";
+  "请用 6 个经典牛马之一指定引擎：@codex / @claude / @dsh / @反重力 / @哈基米（默认桌面端，@网页gemini 走网页备选）/ @小缪（默认桌面端，@小缪员工 或 @muse-ops 走 47822 多员工池）；" +
+  "系统严格按 @ 路由，绝不会向全部引擎广播。";
 
-function parseMentions(content) {
+function parseMentionsWithChannels(content) {
   const found = [];
   for (const pattern of MENTION_PATTERNS) {
     pattern.re.lastIndex = 0;
     let match;
     while ((match = pattern.re.exec(content)) !== null) {
-      found.push({ id: pattern.id, index: match.index });
+      found.push({
+        id: pattern.id,
+        channel: pattern.channel,
+        employeeHandle: pattern.captureEmployee && match[1] ? String(match[1]).trim() : null,
+        index: match.index,
+      });
     }
   }
   found.sort((a, b) => a.index - b.index);
@@ -248,9 +328,28 @@ function parseMentions(content) {
   for (const item of found) {
     if (seen.has(item.id)) continue;
     seen.add(item.id);
-    ordered.push(item.id);
+    ordered.push({
+      id: item.id,
+      channel: item.channel,
+      ...(item.employeeHandle ? { employeeHandle: item.employeeHandle } : {}),
+    });
   }
   return ordered;
+}
+
+function parseMentions(content) {
+  return parseMentionsWithChannels(content).map((item) => item.id);
+}
+
+function inferChannelFromRawTarget(raw, normalizedId) {
+  const value = typeof raw === "string" ? raw.trim().replace(/^[@＠]/, "").toLowerCase() : "";
+  if (normalizedId === "gemini_web") {
+    return value === "gemini_web" || value === "网页gemini" ? "web" : "desktop";
+  }
+  if (normalizedId === "muse-ops") {
+    return value === "muse-ops" || value === "小缪员工" || value === "多员工" ? "multi-employee" : "desktop";
+  }
+  return null;
 }
 
 function normalizeEngine(raw) {
@@ -275,10 +374,41 @@ function normalizeDispatchMode(raw) {
   return "act";
 }
 
-function buildTargetPrompt(content, quotedMessage, mode = "act", engine = null) {
+/** Strip a leading @<alias> for the given engine id from a prompt body. */
+function stripLeadingSelfMention(content, engine) {
+  const aliases = ENGINE_ALIASES[engine];
+  if (!Array.isArray(aliases) || aliases.length === 0) return content;
+  const escaped = [...aliases]
+    .sort((a, b) => b.length - a.length)
+    .map((alias) => alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`^(?:[@＠](?:${escaped.join("|")})\\s*)+`, "i");
+  return content.replace(re, "").trim() || content;
+}
+
+function buildTargetPrompt(
+  content,
+  quotedMessage,
+  mode = "act",
+  engine = null,
+  room = null,
+  trace = null
+) {
   let prompt = content.trim();
+  if (engine === "gemini_web" || engine === "muse-ops") {
+    prompt = stripLeadingSelfMention(prompt, engine);
+  }
   if (quotedMessage) {
     prompt += `\n\n[引用的上一条消息]\n${String(quotedMessage.content || "").trim()}`;
+  } else if (engine === "gemini_web" && room && Array.isArray(room.messages) && prompt.length < 5000) {
+    const recentCompleted = room.messages
+      .filter((m) => m && m.status === "completed" && m.role === "agent" && typeof m.content === "string" && m.content.trim() && !m.content.startsWith("Error:"))
+      .slice(-2);
+    if (recentCompleted.length > 0) {
+      const ctx = recentCompleted
+        .map((m) => `[${m.engine || "agent"}]\n${m.content.trim().slice(0, 1200)}`)
+        .join("\n\n---\n\n");
+      prompt = `[当前协作房间「${room.name || "主调度室"}」最近上下文]\n${ctx}\n\n[本次任务]\n${prompt}`;
+    }
   }
   const normalizedMode = normalizeDispatchMode(mode);
   const isCodeEngine = engine === "codex" || engine === "claude" || engine === "dsh" || engine === "agy";
@@ -288,6 +418,14 @@ function buildTargetPrompt(content, quotedMessage, mode = "act", engine = null) 
   } else if (normalizedMode === "plan") {
     prompt +=
       "\n\n[规划模式 · Plan：仅做只读分析并给出清晰分步方案、改动清单与风险点，不要直接修改本地文件。]";
+  }
+  if (trace && (trace.hopCount > 0 || trace.traceId)) {
+    const visited = Array.isArray(trace.visitedEngines) && trace.visitedEngines.length
+      ? trace.visitedEngines.join(" → ")
+      : "(none)";
+    prompt +=
+      `\n\n[派单链路 · traceId=${trace.traceId || "n/a"} · hop=${Number(trace.hopCount) || 0}/${MAX_DISPATCH_HOPS} · visited=${visited}：` +
+      "如需继续派单请用 office_dispatch 带上同一 traceId；请勿回派给已访问过的引擎，避免死循环。]";
   }
   return prompt;
 }
@@ -665,12 +803,12 @@ function looksRunning(text, parsed) {
   );
 }
 
-async function runMuseOps(prompt) {
+async function checkMuseQuotaGuard(channelLabel = "小缪") {
   const quota = await readMuseQuota();
   if (!quota.reachable) {
     return {
       text:
-        "Muse 配额守卫未运行（127.0.0.1:47822），已阻止本次 @小缪 派单以保护永不过期额度。" +
+        `Muse 配额守卫未运行（127.0.0.1:47822），已阻止本次 @小缪（${channelLabel}）派单以保护永不过期额度。` +
         "请先启动 muse-quota-guard。",
       images: [],
       isError: true,
@@ -681,13 +819,19 @@ async function runMuseOps(prompt) {
   if (quota.data?.blocked !== false) {
     const reason = quota.data?.blockReason || "周额度已达 95% 熔断保护";
     return {
-      text: `周额度已达 95% 熔断保护：${reason} 已阻止本次 @小缪 派单。`,
+      text: `周额度已达 95% 熔断保护：${reason} 已阻止本次 @小缪（${channelLabel}）派单。`,
       images: [],
       isError: true,
       blocked: true,
       blockedSummary: "周额度已达 95% 熔断保护",
     };
   }
+  return null;
+}
+
+async function runMuseOps(prompt, { employee = null } = {}) {
+  const quotaBlock = await checkMuseQuotaGuard("多员工池");
+  if (quotaBlock) return quotaBlock;
 
   const key = resolveMuseKey();
   if (!key) {
@@ -702,6 +846,10 @@ async function runMuseOps(prompt) {
     };
   }
 
+  const targetEmployee =
+    typeof employee === "string" && employee.trim()
+      ? employee.trim()
+      : process.env.MUSE_EMPLOYEE || "muse-ops";
   const url = "http://127.0.0.1:47822/mcp";
   const headers = { Authorization: `Bearer ${key}` };
   const sessionId = await initializeMcp(url, headers, 30_000);
@@ -709,7 +857,7 @@ async function runMuseOps(prompt) {
     url,
     "task_create",
     {
-      employee: process.env.MUSE_EMPLOYEE || "muse-ops",
+      employee: targetEmployee,
       prompt,
       request_id: `agenthub-${randomUUID()}`,
       wait_seconds: 60,
@@ -720,6 +868,7 @@ async function runMuseOps(prompt) {
   let text = extractMcpText(createResult);
   let parsed = parseJsonLoose(text);
   const taskCode = findTaskCode(text, parsed);
+  if (taskCode) museWatcher.markOwnedTask(taskCode);
   let waited = false;
 
   const museStatus = String(parsed?.task?.status || "").toLowerCase();
@@ -771,23 +920,183 @@ async function runMuseOps(prompt) {
   };
 }
 
-async function dispatchEngine(engine, prompt, cwd) {
-  if (engine === "gemini_web") return runGeminiWeb(prompt);
-  if (engine === "muse-ops") return runMuseOps(prompt);
+function desktopFailureReason(res) {
+  if (!res || typeof res !== "object") return "桌面端未返回结果";
+  const parts = [];
+  if (res.running === false) parts.push("桌面应用未运行");
+  if (res.timedOut) parts.push("等待回执超时");
+  if (res.error) parts.push(String(res.error).slice(0, 200));
+  if (parts.length === 0) parts.push(String(res.status || "未知错误"));
+  return [...new Set(parts)].join("；");
+}
+
+// Gemini Desktop (UIA bridge). On unreachable / not-running / timeout it
+// degrades to the existing gemini_web (8086) path with a light prefix.
+async function runGeminiDesktop(prompt, cwd, trace) {
+  let res;
+  try {
+    res = await dispatchToDesktopAgent({
+      target: "gemini",
+      prompt,
+      workspace: cwd,
+      timeoutMs: 300_000,
+      traceId: trace?.traceId,
+      hopCount: trace?.hopCount || 0,
+    });
+  } catch (err) {
+    res = { ok: false, running: false, fallbackSuggested: true, error: err?.message || String(err) };
+  }
+  if (res?.ok) {
+    const text = String(res.summary || "").trim() || "（Gemini 桌面端未返回文本摘要）";
+    return { text, images: extractImagePaths(text), isError: false, blocked: false };
+  }
+  if (res && (res.fallbackSuggested || res.running === false || res.timedOut)) {
+    const reason = desktopFailureReason(res);
+    try {
+      const fallback = await runGeminiWeb(prompt);
+      return {
+        ...fallback,
+        text: `[已自动降级到 gemini_web：${reason}]\n${fallback.text}`,
+        degradedFrom: "gemini_desktop",
+      };
+    } catch (err) {
+      return {
+        text: `GEMINI 桌面端不可用（${reason}），且降级 gemini_web 也失败：${err?.message || String(err)}`,
+        images: [],
+        isError: true,
+        blocked: false,
+      };
+    }
+  }
+  return {
+    text: `GEMINI 桌面端派单失败：${desktopFailureReason(res)}`,
+    images: [],
+    isError: true,
+    blocked: false,
+  };
+}
+
+// Meta Muse Desktop (UIA bridge). Shares the same 127.0.0.1:47822 95% weekly
+// free-quota fuse (fail-closed) with `muse-ops` multi-employee pool.
+// 降级/兜底：每次调用先过 95% 配额守卫再入 desktopInbox 队列；前台防误粘护栏或超时未完成时，
+// 提示用户「已自动存入 office_inbox」，由 Meta Muse 定时任务或手动
+// office_pull_inbox(target="muse") 接单并 office_complete_inbox 回传。
+async function runMuseDesktop(prompt, cwd, trace, room = null) {
+  const quotaBlock = await checkMuseQuotaGuard("桌面端");
+  if (quotaBlock) return quotaBlock;
+
+  const traceId = trace?.traceId || null;
+  const hopCount = trace?.hopCount || 0;
+  let inboxItem = null;
+  try {
+    inboxItem = await desktopInbox.enqueue({
+      target: "muse",
+      roomId: room?.id || null,
+      roomName: room?.name || null,
+      prompt,
+      workspace: cwd || "",
+      traceId,
+      hopCount,
+    });
+  } catch (err) {
+    inboxItem = null;
+    console.warn("[hub] desktopInbox.enqueue(muse) failed:", err?.message || err);
+  }
+
+  let res;
+  try {
+    res = await dispatchToDesktopAgent({
+      target: "muse",
+      prompt,
+      workspace: cwd,
+      traceId,
+      hopCount,
+      maxInlineChars: 3500,
+      timeoutMs: 300_000,
+      inboxTaskId: inboxItem?.taskId || "",
+      onTaskCreated: async ({ receiptPath }) => {
+        if (inboxItem && receiptPath) {
+          await desktopInbox.setReceiptPath(inboxItem.taskId, receiptPath);
+          inboxItem.receiptPath = receiptPath;
+        }
+      },
+    });
+  } catch (err) {
+    res = { ok: false, running: false, fallbackSuggested: true, error: err?.message || String(err) };
+  }
+
+  // 把队列项的 receiptPath 对齐到 dispatchToDesktopAgent 生成的真实回执路径，
+  // 这样 office_complete_inbox 回传时原子写回执，轮询中的 dispatch 立刻收到。
+  if (inboxItem && res?.receiptPath) {
+    try {
+      await desktopInbox.setReceiptPath(inboxItem.taskId, res.receiptPath);
+      inboxItem.receiptPath = res.receiptPath;
+    } catch {
+      // 对齐失败不影响主流程。
+    }
+  }
+
+  if (res?.ok) {
+    const text = String(res.summary || "").trim() || "（Muse 桌面端未返回文本摘要）";
+    if (inboxItem) {
+      try {
+        await desktopInbox.complete({
+          taskId: inboxItem.taskId,
+          status: "done",
+          summary: text,
+        });
+      } catch {
+        // 归档失败不影响返回。
+      }
+    }
+    return { text, images: extractImagePaths(text), isError: false, blocked: false };
+  }
+
+  const reason = desktopFailureReason(res);
+  const guardHit = /foreground/i.test(String(res?.error || ""));
+  const queuedTaskId = inboxItem?.taskId || null;
+  const inboxHint = queuedTaskId
+    ? guardHit
+      ? `已自动存入 office_inbox（taskId=${queuedTaskId}），未打扰你当前窗口；Meta Muse 定时任务或手动调用 office_pull_inbox(target="muse") 即可接单并调用 office_complete_inbox 回传，或改用 @muse-ops 走 47822 多员工通道。`
+      : `任务已保留在 office_inbox（taskId=${queuedTaskId}）；Meta Muse 定时任务或手动调用 office_pull_inbox(target="muse") 即可接单并调用 office_complete_inbox 回传，或改用 @muse-ops 走 47822 多员工通道。`
+    : "未自动走 @muse-ops（47822 配额守卫）——如需复用 47822 多员工通道，请改用 @muse-ops / @小缪员工。";
+  return {
+    text: `MUSE 桌面端派单失败：${reason}。${inboxHint}`,
+    images: [],
+    isError: true,
+    blocked: false,
+  };
+}
+
+async function dispatchEngine(engine, prompt, cwd, trace = null, channel = null, room = null, employeeHandle = null) {
+  if (engine === "gemini_web") {
+    return channel === "web" ? runGeminiWeb(prompt) : runGeminiDesktop(prompt, cwd, trace);
+  }
+  if (engine === "muse-ops") {
+    return channel === "multi-employee"
+      ? runMuseOps(prompt, { employee: employeeHandle })
+      : runMuseDesktop(prompt, cwd, trace, room);
+  }
   return runCospanEngine(engine, prompt, cwd);
 }
 
 // ── Live agent state transitions ────────────────────────────────────────────
 
+/** Map a real engine id to the 6-mascot state-light id. */
+function mascotEngine(engine) {
+  return MASCOT_ENGINE[engine] || engine;
+}
+
 function beginEngine(engine, prompt) {
-  const count = (activeCounts.get(engine) || 0) + 1;
-  activeCounts.set(engine, count);
+  const mascot = mascotEngine(engine);
+  const count = (activeCounts.get(mascot) || 0) + 1;
+  activeCounts.set(mascot, count);
   const summary = summarizePrompt(prompt);
-  eventHub.setAgentState(engine, "thinking", summary);
+  eventHub.setAgentState(mascot, "thinking", summary);
 
   const timer = setTimeout(() => {
-    if ((activeCounts.get(engine) || 0) > 0 && eventHub.getAgent(engine)?.state === "thinking") {
-      eventHub.setAgentState(engine, "working", summary);
+    if ((activeCounts.get(mascot) || 0) > 0 && eventHub.getAgent(mascot)?.state === "thinking") {
+      eventHub.setAgentState(mascot, "working", summary);
     }
   }, 650);
   timer.unref?.();
@@ -795,37 +1104,38 @@ function beginEngine(engine, prompt) {
 }
 
 function finishEngine(engine, timer, outcome) {
+  const mascot = mascotEngine(engine);
   clearTimeout(timer);
-  const next = Math.max(0, (activeCounts.get(engine) || 1) - 1);
-  if (next === 0) activeCounts.delete(engine);
-  else activeCounts.set(engine, next);
+  const next = Math.max(0, (activeCounts.get(mascot) || 1) - 1);
+  if (next === 0) activeCounts.delete(mascot);
+  else activeCounts.set(mascot, next);
 
   if (outcome?.blocked) {
     eventHub.setAgentState(
-      engine,
+      mascot,
       "blocked",
       outcome.blockedSummary || "引擎触发额度限制 / 429 熔断保护"
     );
     return;
   }
   if (next === 0) {
-    if (cospanWatcher.hasRunningMirror(engine)) {
+    if (cospanWatcher.hasRunningMirror(mascot)) {
       eventHub.setAgentState(
-        engine,
+        mascot,
         "working",
-        cospanWatcher.runningSummary(engine) || "cospan 镜像任务运行中"
+        cospanWatcher.runningSummary(mascot) || "cospan 镜像任务运行中"
       );
     } else {
-      eventHub.setAgentState(engine, "idle", "");
+      eventHub.setAgentState(mascot, "idle", "");
     }
   }
 }
 
-async function executeEngineReply({ engine, prompt, room, pendingMessage, userMessage }) {
+async function executeEngineReply({ engine, prompt, room, pendingMessage, userMessage, trace = null, channel = null, employeeHandle = null }) {
   const timer = beginEngine(engine, prompt);
   let outcome;
   try {
-    outcome = await dispatchEngine(engine, prompt, room.cwd);
+    outcome = await dispatchEngine(engine, prompt, room.cwd, trace, channel, room, employeeHandle);
   } catch (err) {
     outcome = {
       text: `@${engine} 执行失败：${err?.message || String(err)}`,
@@ -960,12 +1270,15 @@ async function buildHealthUncached() {
       },
     },
     cospanWatcher: cospanWatcher.getStats(),
+    museWatcher: museWatcher.getStats(),
     transcriptWatcher: transcriptWatcher.getStatus(),
     happySync: happySync.getStatus(),
     processes: {
       happy: Boolean(processes.happy),
       happyAgent: Boolean(processes.happyAgent),
+      museDesktop: Boolean(processes.museDesktop),
       muse4ai: Boolean(processes.muse4ai),
+      geminiDesktop: Boolean(processes.geminiDesktop),
       chromeGemini: extensionConnected,
     },
     timestamp: new Date().toISOString(),
@@ -1131,22 +1444,38 @@ async function dispatchRoomMessage({
   sender = null,
   images = [],
   mode = "act",
+  traceId: rawTraceId = null,
+  hopCount: rawHopCount = 0,
+  visitedEngines: rawVisited = [],
 }) {
   const content = cleanContent(rawContent);
-  const mentions = parseMentions(content);
+  const mentionEntries = parseMentionsWithChannels(content);
   const requestedTarget = targetEngine ? normalizeEngine(targetEngine) : null;
   if (targetEngine && !requestedTarget) {
     throw new HttpError(400, `未知 targetEngine: ${String(targetEngine)}`);
   }
 
-  let targets;
-  if (mentions.length > 0) {
-    targets = mentions;
-  } else if (requestedTarget) {
-    targets = [requestedTarget];
+  // ── Loop Guard (bidirectional anti-loop) ──────────────────────────────
+  // Every dispatch carries { traceId, hopCount, visitedEngines }. A dispatch
+  // that exceeds MAX_DISPATCH_HOPS, or bounces back to an engine already
+  // visited on the same trace (when hopCount > 0), is NEVER executed: a
+  // friendly system notice is appended and returned instead.
+  const traceId =
+    typeof rawTraceId === "string" && rawTraceId.trim() ? rawTraceId.trim().slice(0, 128) : randomUUID();
+  const hopCount = Math.max(0, Number.isFinite(Number(rawHopCount)) ? Math.trunc(Number(rawHopCount)) : 0);
+  const visitedEngines = Array.isArray(rawVisited)
+    ? [...new Set(rawVisited.map((v) => String(v || "").trim()).filter(Boolean))]
+    : [];
+
+  let targetEntries;
+  if (requestedTarget) {
+    targetEntries = [{ id: requestedTarget, channel: inferChannelFromRawTarget(targetEngine, requestedTarget) }];
+  } else if (mentionEntries.length > 0) {
+    targetEntries = mentionEntries;
   } else {
-    targets = [];
+    targetEntries = [];
   }
+  const targets = targetEntries.map((entry) => entry.id);
 
   for (const target of targets) {
     if (!room.members.includes(target)) {
@@ -1166,6 +1495,48 @@ async function dispatchRoomMessage({
     typeof sender === "string" && sender.trim()
       ? normalizeEngine(sender.trim()) || sender.trim().slice(0, 32)
       : "user";
+
+  const hopGuard =
+    targets.length > 0 &&
+    (hopCount >= MAX_DISPATCH_HOPS ||
+      (hopCount > 0 && targets.some((target) => visitedEngines.includes(target))));
+  if (hopGuard) {
+    const guardReason =
+      hopCount >= MAX_DISPATCH_HOPS
+        ? `已达最大派单跳数（${MAX_DISPATCH_HOPS} 跳）`
+        : `目标引擎 ${targets.filter((t) => visitedEngines.includes(t)).join(" / ")} 已在本次派单链路中访问过`;
+    const guardText =
+      `[环路保护 · Loop Guard] 本次派单已被拦截（${guardReason}），` +
+      "为避免引擎之间互相递归派单造成死循环，Hub 未递归执行。\n" +
+      `traceId: ${traceId} · hopCount: ${hopCount}/${MAX_DISPATCH_HOPS} · visited: ${visitedEngines.join(" → ") || "(none)"}\n` +
+      "请由用户直接指定一个引擎继续，或基于已有结果手工汇总。";
+    const guardMessage = roomStore.appendMessages(room.id, [
+      {
+        role: "system",
+        engine: "system",
+        content: guardText,
+        replyToId: null,
+        status: "completed",
+      },
+    ])[0];
+    eventHub.broadcastEvent("room_message", {
+      type: "room_message",
+      op: "append",
+      roomId: room.id,
+      roomName: room.name,
+      message: guardMessage,
+      timestamp: new Date().toISOString(),
+    });
+    return {
+      userMessage: null,
+      replies: [guardMessage],
+      hint: guardText,
+      blocked: true,
+      loopGuard: true,
+      traceId,
+      hopCount,
+    };
+  }
 
   const userMessage = roomStore.appendMessages(room.id, [
     {
@@ -1213,6 +1584,11 @@ async function dispatchRoomMessage({
   }
 
   const dispatchMode = normalizeDispatchMode(mode);
+  const nextTrace = {
+    traceId,
+    hopCount: Math.min(hopCount + 1, MAX_DISPATCH_HOPS),
+    visitedEngines: [...new Set([...visitedEngines, ...targets])],
+  };
   const pendingMessages = targets.map((engine) => {
     const pending = roomStore.appendMessages(room.id, [
       {
@@ -1236,23 +1612,31 @@ async function dispatchRoomMessage({
 
   const replies = await Promise.all(
     pendingMessages.map((pendingMessage, index) => {
-      const target = targets[index];
-      const basePrompt = buildTargetPrompt(content, quotedMessage, dispatchMode, target);
+      const entry = targetEntries[index];
+      const target = entry.id;
+      const basePrompt = buildTargetPrompt(content, quotedMessage, dispatchMode, target, room, {
+        traceId,
+        hopCount: nextTrace.hopCount,
+        visitedEngines: nextTrace.visitedEngines,
+      });
       const enginePrompt =
         targets.length > 1
           ? `${basePrompt}\n\n[总指挥室路由约束：Hub 已并行通知所有被 @ 的引擎。你只代表 @${target} 自己作答，严禁替其他引擎发言，也禁止调用 cospan 或 office_dispatch 再次派发给其他引擎。]`
           : basePrompt;
       return executeEngineReply({
         engine: target,
+        channel: entry.channel,
+        employeeHandle: entry.employeeHandle || null,
         prompt: enginePrompt,
         room,
         pendingMessage,
         userMessage,
+        trace: nextTrace,
       });
     })
   );
 
-  return { userMessage, replies };
+  return { userMessage, replies, traceId, hopCount: nextTrace.hopCount };
 }
 
 router.post("/api/mirror/ingest", async ({ req, res }) => {
@@ -1387,6 +1771,9 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
     replyToId: body.replyToId || null,
     sender: body.sender || "user",
     mode: body.mode || "act",
+    traceId: body.traceId || null,
+    hopCount: body.hopCount ?? 0,
+    visitedEngines: body.visitedEngines || [],
   });
   sendJson(res, 200, result);
 });
@@ -1455,6 +1842,10 @@ const HUB_MCP_TOOLS = [
           enum: ["act", "plan", "chat"],
           description: "Dispatch execution mode: 'act' (default, execute/edit), 'plan' (read-only plan), or 'chat' (lightweight Q&A)",
         },
+        waitSeconds: {
+          type: "number",
+          description: "Optional max seconds to wait inline before returning status='running' (defaults to 15s for remote gateway callers so cloud MCP timeouts never hang; background dispatch continues and can be polled via office_read_room).",
+        },
       },
       required: ["content"],
     },
@@ -1471,7 +1862,281 @@ const HUB_MCP_TOOLS = [
       },
     },
   },
+  {
+    name: "office_desktop_status",
+    description:
+      "Read-only: report whether the Gemini / Muse desktop apps are reachable for UIA dispatch, plus the masked remote-gateway status (no secrets or tokens are ever returned).",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "office_pull_inbox",
+    description:
+      "Pull pending tasks from the Workhorse Office desktop inbox for a target desktop app (muse or gemini). By default tasks are claimed so a second pull will not return them again.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string", enum: ["muse", "gemini"], description: "Target desktop mailbox" },
+        limit: { type: "number", description: "Max tasks to pull (default 5, clamped 1..20)" },
+        claim: {
+          type: "boolean",
+          description: "If true (default), mark pulled tasks as claimed so they are not returned twice",
+        },
+      },
+      required: ["target"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "office_complete_inbox",
+    description:
+      "Complete a claimed desktop-inbox task and write its JSON receipt (when the task carries a receiptPath) so the waiting desktop dispatch receives the result immediately.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string", description: "Inbox task id returned by office_pull_inbox" },
+        status: { type: "string", enum: ["done", "error"], description: "Final status (default done)" },
+        summary: { type: "string", description: "Result summary text" },
+        filesChanged: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional list of changed files",
+        },
+        nextSteps: {
+          type: "array",
+          items: { type: "string" },
+          description: "Optional list of recommended next steps",
+        },
+      },
+      required: ["taskId", "summary"],
+      additionalProperties: false,
+    },
+  },
 ];
+
+// 脱敏版网关状态：只保留布尔/计数/掩码字段，绝不回传明文 secret/token/PIN。
+function sanitizeGatewayStatusForTool(status) {
+  if (!status || typeof status !== "object") return null;
+  return {
+    running: Boolean(status.running),
+    host: status.host || null,
+    port: status.port ?? null,
+    hubPort: status.hubPort ?? null,
+    mcpEndpoint: status.mcpEndpoint || null,
+    officeToolsCount: Number(status.officeToolsCount) || 0,
+    adminTokenMasked: status.adminTokenMasked || null,
+    adminTokenLength: Number(status.adminTokenLength) || 0,
+    clients: Array.isArray(status.clients)
+      ? status.clients.map((c) => ({
+          id: c.id,
+          label: c.label,
+          secretMasked: c.secretMasked || null,
+          bearerTokenMasked: c.bearerTokenMasked || null,
+          allowedRoots: Array.isArray(c.allowedRoots) ? c.allowedRoots : [],
+          enabledToolGroups: Array.isArray(c.enabledToolGroups) ? c.enabledToolGroups : ["*"],
+          allowOfficeTools: c.allowOfficeTools !== false,
+        }))
+      : [],
+    oauth: status.oauth
+      ? {
+          issuer: status.oauth.issuer || null,
+          pin: status.oauth.pin || null,
+          counts: status.oauth.counts || null,
+          clientsCount: Array.isArray(status.oauth.clients) ? status.oauth.clients.length : 0,
+        }
+      : null,
+  };
+}
+
+/**
+ * Shared Office MCP tool handler used by BOTH `POST /mcp` (loopback Hub) and
+ * the embedded remote gateway (47881). `ctx` carries:
+ *   { clientId, source, traceId, hopCount, visitedEngines }
+ * Returns a normalized MCP tool result: { content: [{ type: "text", text }], isError? }
+ */
+async function handleOfficeMcpToolCall(toolName, args = {}, ctx = {}) {
+  const toolArgs = args && typeof args === "object" ? args : {};
+  const safeCtx = ctx && typeof ctx === "object" ? ctx : {};
+  const clientId = typeof safeCtx.clientId === "string" && safeCtx.clientId ? safeCtx.clientId : "loopback";
+  const sourceTag = typeof safeCtx.source === "string" && safeCtx.source ? safeCtx.source : "mcp";
+
+  if (toolName === "office_list_rooms") {
+    const rooms = roomStore.list();
+    return { content: [{ type: "text", text: JSON.stringify(rooms, null, 2) }] };
+  }
+
+  if (toolName === "office_create_room") {
+    const room = roomStore.create({
+      name: toolArgs.name,
+      cwd: toolArgs.cwd,
+      members: toolArgs.members,
+    });
+    eventHub.broadcastEvent("room_list", {
+      type: "room_list",
+      action: "created",
+      room,
+      roomId: room.id,
+      source: sourceTag,
+      timestamp: new Date().toISOString(),
+    });
+    return { content: [{ type: "text", text: JSON.stringify(room, null, 2) }] };
+  }
+
+  if (toolName === "office_read_room") {
+    const room = resolveRoomForMcp(toolArgs);
+    const limit = Math.max(1, Math.min(100, Number(toolArgs.limit) || 20));
+    const messages = roomStore.messages(room.id).slice(-limit);
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({ roomId: room.id, roomName: room.name, messages }, null, 2),
+        },
+      ],
+    };
+  }
+
+  if (toolName === "office_desktop_status") {
+    const desktop = await getDesktopBridgeStatus().catch((err) => ({
+      ok: false,
+      error: err?.message || String(err),
+    }));
+    const gateway = sanitizeGatewayStatusForTool(remoteGateway?.getStatus?.() || null);
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            { ok: true, desktop, gateway, generatedAt: new Date().toISOString() },
+            null,
+            2
+          ),
+        },
+      ],
+    };
+  }
+
+  if (toolName === "office_pull_inbox") {
+    const target = String(toolArgs.target || "").trim().toLowerCase();
+    if (target !== "muse" && target !== "gemini") {
+      throw new HttpError(400, 'office_pull_inbox 的 target 必须是 "muse" 或 "gemini"');
+    }
+    const items = await desktopInbox.pull({
+      target,
+      limit: toolArgs.limit,
+      claim: toolArgs.claim !== false,
+    });
+    const payload = { ok: true, target, count: items.length, items };
+    return {
+      content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
+    };
+  }
+
+  if (toolName === "office_complete_inbox") {
+    const taskId = typeof toolArgs.taskId === "string" ? toolArgs.taskId.trim() : "";
+    if (!taskId) throw new HttpError(400, "office_complete_inbox 缺少 taskId");
+    const summary =
+      typeof toolArgs.summary === "string" ? toolArgs.summary : String(toolArgs.summary ?? "");
+    const status = toolArgs.status === "error" ? "error" : "done";
+    const result = await desktopInbox.complete({
+      taskId,
+      status,
+      summary,
+      filesChanged: Array.isArray(toolArgs.filesChanged) ? toolArgs.filesChanged : [],
+      nextSteps: Array.isArray(toolArgs.nextSteps) ? toolArgs.nextSteps : [],
+    });
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+      structuredContent: result,
+    };
+  }
+
+  if (toolName === "office_dispatch") {
+    const room = resolveRoomForMcp(toolArgs);
+    const from = typeof toolArgs.from === "string" && toolArgs.from.trim()
+      ? toolArgs.from.trim()
+      : `mcp:${clientId}`;
+    const visited = Array.isArray(safeCtx.visitedEngines) && safeCtx.visitedEngines.length
+      ? safeCtx.visitedEngines
+      : clientId !== "loopback"
+        ? [clientId]
+        : [];
+    const hasExplicitWait = Number.isFinite(Number(toolArgs.waitSeconds)) && Number(toolArgs.waitSeconds) >= 0;
+    const isRemoteGatewayCall = sourceTag === "remote-gateway" || clientId !== "loopback";
+    const waitMs = hasExplicitWait
+      ? Math.min(180_000, Math.round(Number(toolArgs.waitSeconds) * 1000))
+      : isRemoteGatewayCall
+        ? 15_000
+        : 0;
+
+    const dispatchPromise = dispatchRoomMessage({
+      room,
+      content: toolArgs.content,
+      targetEngine: toolArgs.targetEngine || null,
+      sender: from,
+      mode: toolArgs.mode || "act",
+      traceId: toolArgs.traceId || safeCtx.traceId || null,
+      hopCount: toolArgs.hopCount ?? safeCtx.hopCount ?? 0,
+      visitedEngines: Array.isArray(toolArgs.visitedEngines) ? toolArgs.visitedEngines : visited,
+    });
+
+    // Attach safety catch so background execution never causes unhandledRejection if we return early.
+    dispatchPromise.catch((err) => {
+      console.warn("[hub] async office_dispatch error:", err?.message || err);
+    });
+
+    let result;
+    if (waitMs > 0) {
+      const RACE_TIMEOUT = Symbol("dispatch-timeout");
+      let waitTimer;
+      const timeoutPromise = new Promise((resolve) => {
+        waitTimer = setTimeout(() => resolve(RACE_TIMEOUT), waitMs);
+        waitTimer.unref?.();
+      });
+      const raced = await Promise.race([dispatchPromise, timeoutPromise]);
+      clearTimeout(waitTimer);
+      if (raced === RACE_TIMEOUT) {
+        const payload = {
+          status: "running",
+          roomId: room.id,
+          roomName: room.name,
+          message: "任务已在牛马办公室后台执行中，请等待 20-30 秒后调用 office_read_room 查看引擎真实回复。",
+        };
+        return {
+          content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+          structuredContent: payload,
+        };
+      }
+      result = raced;
+    } else {
+      result = await dispatchPromise;
+    }
+    const formatted = (result.replies || [])
+      .map((r) => `[${r.engine || r.role}] (${r.status})\n${r.content || ""}${r.images?.length ? `\nImages: ${r.images.join(", ")}` : ""}`)
+      .join("\n\n---\n\n");
+    return {
+      content: [
+        {
+          type: "text",
+          text: formatted || JSON.stringify(result, null, 2),
+        },
+      ],
+      structuredContent: {
+        roomId: room.id,
+        roomName: room.name,
+        userMessageId: result.userMessage?.id,
+        replies: result.replies,
+        traceId: result.traceId,
+        hopCount: result.hopCount,
+        loopGuard: Boolean(result.loopGuard),
+      },
+    };
+  }
+
+  const err = new Error(`Unknown MCP tool: ${String(toolName)}`);
+  err.code = -32601;
+  throw err;
+}
 
 function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) {
   if (roomId) return roomStore.require(roomId);
@@ -1509,7 +2174,7 @@ function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) 
 router.get("/mcp", async ({ res }) => {
   sendJson(res, 200, {
     name: "gods-workhorse-office-hub",
-    version: "0.1.5",
+    version: "0.1.6",
     endpoint: `http://${HUB_HOST}:${HUB_PORT}/mcp`,
     tools: HUB_MCP_TOOLS.map((t) => t.name),
   });
@@ -1530,7 +2195,7 @@ router.post("/mcp", async ({ req, res }) => {
     replyOk({
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.5" },
+      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.6" },
     });
     return;
   }
@@ -1551,72 +2216,29 @@ router.post("/mcp", async ({ req, res }) => {
     const toolName = params?.name;
     const args = params?.arguments || {};
     try {
-      if (toolName === "office_list_rooms") {
-        const rooms = roomStore.list();
-        replyOk({ content: [{ type: "text", text: JSON.stringify(rooms, null, 2) }] });
-        return;
-      }
-      if (toolName === "office_create_room") {
-        const room = roomStore.create({
-          name: args.name,
-          cwd: args.cwd,
-          members: args.members,
-        });
-        eventHub.broadcastEvent("room_list", {
-          type: "room_list",
-          action: "created",
-          room,
-          roomId: room.id,
-          source: "mcp",
-          timestamp: new Date().toISOString(),
-        });
-        replyOk({ content: [{ type: "text", text: JSON.stringify(room, null, 2) }] });
-        return;
-      }
-      if (toolName === "office_read_room") {
-        const room = resolveRoomForMcp(args);
-        const limit = Math.max(1, Math.min(100, Number(args.limit) || 20));
-        const messages = roomStore.messages(room.id).slice(-limit);
-        replyOk({
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({ roomId: room.id, roomName: room.name, messages }, null, 2),
-            },
-          ],
-        });
-        return;
-      }
-      if (toolName === "office_dispatch") {
-        const room = resolveRoomForMcp(args);
-        const result = await dispatchRoomMessage({
-          room,
-          content: args.content,
-          targetEngine: args.targetEngine || null,
-          sender: args.from || "mcp",
-          mode: args.mode || "act",
-        });
-        const formatted = (result.replies || [])
-          .map((r) => `[${r.engine || r.role}] (${r.status})\n${r.content || ""}${r.images?.length ? `\nImages: ${r.images.join(", ")}` : ""}`)
-          .join("\n\n---\n\n");
-        replyOk({
-          content: [
-            {
-              type: "text",
-              text: formatted || JSON.stringify(result, null, 2),
-            },
-          ],
-          structuredContent: {
-            roomId: room.id,
-            roomName: room.name,
-            userMessageId: result.userMessage?.id,
-            replies: result.replies,
-          },
-        });
-        return;
-      }
-      replyErr(-32601, `Unknown MCP tool: ${String(toolName)}`);
+      const traceId =
+        (params?._meta && typeof params._meta === "object" && params._meta.traceId) ||
+        params?.traceId ||
+        args?.traceId ||
+        randomUUID();
+      const rawHop = params?._meta?.hopCount ?? params?.hopCount ?? args?.hopCount ?? 0;
+      const hopCount = Number.isFinite(Number(rawHop)) ? Math.max(0, Math.trunc(Number(rawHop))) : 0;
+      const visitedEngines = Array.isArray(args?.visitedEngines)
+        ? args.visitedEngines.map(String)
+        : [];
+      const result = await handleOfficeMcpToolCall(toolName, args, {
+        clientId: "loopback",
+        source: "mcp",
+        traceId,
+        hopCount,
+        visitedEngines,
+      });
+      replyOk(result);
     } catch (err) {
+      if (err?.code === -32601) {
+        replyErr(-32601, err.message);
+        return;
+      }
       replyOk({
         isError: true,
         content: [{ type: "text", text: err?.message || String(err) }],
@@ -1665,6 +2287,108 @@ router.post("/api/plugins/:id/action", async ({ req, res, params }) => {
   });
 });
 
+// ── Embedded Remote Gateway management API (loopback-only) ─────────────────
+
+router.get("/api/gateway/status", async ({ res }) => {
+  const desktop = await getDesktopBridgeStatus().catch(() => null);
+  let tailscaleFunnel = { available: false, configured: false };
+  try {
+    tailscaleFunnel = {
+      available: Boolean(process.env.TAILSCALE_FUNNEL_URL || process.env.OFFICE_FUNNEL_URL),
+      configured: Boolean(process.env.TAILSCALE_FUNNEL_URL || process.env.OFFICE_FUNNEL_URL),
+      url: process.env.TAILSCALE_FUNNEL_URL || process.env.OFFICE_FUNNEL_URL || null,
+      note: "Tailscale Funnel is managed outside the Hub; this Hub never exposes plaintext secrets.",
+    };
+  } catch {
+    tailscaleFunnel = { available: false, configured: false };
+  }
+  sendJson(res, 200, {
+    ok: true,
+    gateway: remoteGateway?.getStatus?.() || null,
+    toolEngine: managedToolEngine?.getStatus?.() || null,
+    desktop,
+    tailscaleFunnel,
+    timestamp: new Date().toISOString(),
+  });
+});
+
+router.post("/api/gateway/pin", async ({ res }) => {
+  if (!remoteGateway || typeof remoteGateway.issueOAuthPin !== "function") {
+    throw new HttpError(503, "远程网关未启用");
+  }
+  const pin = remoteGateway.issueOAuthPin();
+  sendJson(res, 200, { ok: true, pin, note: "一次性 PIN，仅在本机回环（127.0.0.1:47880）可获取。" });
+});
+
+router.post("/api/gateway/config", async ({ req, res }) => {
+  if (!remoteGateway || typeof remoteGateway.updateConfig !== "function") {
+    throw new HttpError(503, "远程网关未启用");
+  }
+  const body = await readJsonBody(req, 64 * 1024);
+  const patch = body && typeof body === "object" ? body : {};
+  const clients = patch.clients && typeof patch.clients === "object" ? patch.clients : {};
+  const safePatch = { clients: {} };
+  for (const [clientId, updates] of Object.entries(clients)) {
+    if (!updates || typeof updates !== "object") continue;
+    const item = {};
+    if (Array.isArray(updates.enabledToolGroups)) {
+      item.enabledToolGroups = updates.enabledToolGroups.map((g) => String(g)).filter(Boolean);
+    }
+    if (Array.isArray(updates.allowedRoots)) {
+      item.allowedRoots = updates.allowedRoots.map((p) => String(p)).filter(Boolean);
+    }
+    if (typeof updates.allowOfficeTools === "boolean") {
+      item.allowOfficeTools = updates.allowOfficeTools;
+    }
+    if (Object.keys(item).length > 0) safePatch.clients[clientId] = item;
+  }
+  const result = remoteGateway.updateConfig(safePatch);
+  sendJson(res, 200, result);
+});
+
+router.post("/api/desktop/relaunch-gemini-uia", async ({ res }) => {
+  const result = await relaunchGeminiWithAccessibility();
+  sendJson(res, result?.ok ? 200 : 409, { ok: Boolean(result?.ok), result });
+});
+
+router.post("/api/desktop/wake", async ({ req, res }) => {
+  const body = await readJsonBody(req, 16 * 1024);
+  const rawTarget = String(body?.target || "all").trim().toLowerCase();
+  const autoLaunch = body?.autoLaunch !== false;
+  const targets =
+    rawTarget === "all"
+      ? ["gemini", "muse"]
+      : rawTarget === "gemini" || rawTarget === "muse"
+        ? [rawTarget]
+        : null;
+  if (!targets) throw new HttpError(400, "target 必须是 gemini、muse 或 all");
+  const results = {};
+  for (const t of targets) {
+    results[t] = await ensureDesktopAppReady({ target: t, autoLaunch });
+  }
+  const ok = targets.every((t) => results[t]?.ok);
+  sendJson(res, ok ? 200 : 207, { ok, results });
+});
+
+// 只读：牛马工作室桌面端收件箱队列（?target=muse&status=pending&limit=20）。
+router.get("/api/desktop/inbox", async ({ res, url }) => {
+  const rawTarget = (url.searchParams.get("target") || "").trim().toLowerCase();
+  const rawStatus = (url.searchParams.get("status") || "").trim().toLowerCase();
+  if (rawTarget && rawTarget !== "muse" && rawTarget !== "gemini") {
+    throw new HttpError(400, 'target 必须是 "muse" 或 "gemini"');
+  }
+  const rawLimit = Number.parseInt(url.searchParams.get("limit") || "", 10);
+  const limit = Number.isFinite(rawLimit)
+    ? Math.min(100, Math.max(1, rawLimit))
+    : 20;
+  const items = desktopInbox.list({
+    target: rawTarget || null,
+    status: rawStatus || null,
+    limit,
+  });
+  sendJson(res, 200, { ok: true, target: rawTarget || null, status: rawStatus || null, count: items.length, items });
+});
+
 router.get("/api/happy/config", async ({ res }) => {
   sendJson(res, 200, readHappyConfig());
 });
@@ -1679,7 +2403,7 @@ router.get("/api/media", async ({ req, res, url }) => {
   if (!requested) throw new HttpError(400, "缺少 path 参数");
   const ext = path.extname(requested).toLowerCase();
   if (!MEDIA_EXTENSIONS.has(ext)) {
-    throw new HttpError(400, "仅允许预览 png/jpg/jpeg/webp/gif 图片");
+    throw new HttpError(400, "仅允许预览 png/jpg/jpeg/webp/gif/mp4 媒体文件");
   }
 
   const roots = [PICTURES_DIR, ...MEDIA_DIRS];
@@ -1705,7 +2429,7 @@ router.get("/api/media", async ({ req, res, url }) => {
   }
 
   if (!target) {
-    throw new HttpError(404, "图片不存在，或不在允许的 pictures/媒体目录内");
+    throw new HttpError(404, "媒体文件不存在，或不在允许的 pictures/媒体目录内");
   }
 
   serveFile(req, res, target, {
@@ -1716,6 +2440,29 @@ router.get("/api/media", async ({ req, res, url }) => {
 });
 
 // ── Server ──────────────────────────────────────────────────────────────────
+
+// ── Embedded Remote Gateway + Managed Local Tool Engine ─────────────────────
+// Replaces the old `scripts/office-public-proxy.mjs` child process. Both run
+// in-process and are started asynchronously (never block Hub startup).
+let managedToolEngine = null;
+let remoteGateway = null;
+try {
+  if (REMOTE_GATEWAY_ENABLED) {
+    managedToolEngine = createManagedToolEngine({ repoRoot: REPO_ROOT });
+    remoteGateway = createRemoteGateway({
+      port: GATEWAY_PORT,
+      host: "127.0.0.1",
+      hubPort: HUB_PORT,
+      officeTools: HUB_MCP_TOOLS,
+      officeToolHandler: (name, args, ctx) => handleOfficeMcpToolCall(name, args, ctx || {}),
+      toolEngine: managedToolEngine,
+    });
+  }
+} catch (err) {
+  console.warn("[hub] remote gateway init failed:", err?.message || err);
+  managedToolEngine = null;
+  remoteGateway = null;
+}
 
 function isLoopbackHost(hostHeader) {
   if (!hostHeader) return true;
@@ -1818,8 +2565,16 @@ server.listen(HUB_PORT, HUB_HOST, () => {
   void pluginService.getCospanStatus();
   void monitorLiveState();
   cospanWatcher.start();
+  museWatcher.start();
   transcriptWatcher.start();
   happySync.start().catch(() => {});
+  // Non-blocking startup of the embedded remote gateway + managed tool engine.
+  managedToolEngine?.start?.().catch((err) => {
+    console.warn("[hub] managed tool engine start failed:", err?.message || err);
+  });
+  remoteGateway?.start?.().catch((err) => {
+    console.warn("[hub] remote gateway start failed:", err?.message || err);
+  });
 });
 
 const monitorTimer = setInterval(() => {
@@ -1834,8 +2589,11 @@ function shutdown(signal) {
   console.log(`[hub] Received ${signal}, shutting down...`);
   clearInterval(monitorTimer);
   cospanWatcher.stop();
+  museWatcher.stop();
   transcriptWatcher.stop();
   happySync.stop();
+  try { void remoteGateway?.stop?.(); } catch {}
+  try { void managedToolEngine?.stop?.(); } catch {}
   eventHub.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 3000).unref();

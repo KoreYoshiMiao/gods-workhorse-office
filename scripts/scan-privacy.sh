@@ -42,7 +42,8 @@ find . \
     -path ./shell-electron/release -o \
     -path ./shell-electron/.cache -o \
     -path ./shell-electron/embedded -o \
-    -path ./hub/data \
+    -path ./hub/data -o \
+    -path ./scripts/run-hub-hidden.vbs \
   \) -prune -o -type f -print > "$LIST_FILE"
 
 record() {

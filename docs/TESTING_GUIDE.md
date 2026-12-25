@@ -1,10 +1,10 @@
-# 上帝的牛马办公室（AgentHub Mesh / God's Workhorse Office）端到端测试验收手册
+# 上帝的牛马办公室（AgentHub Mesh / God's Workhorse Office v0.1.6）端到端测试验收手册
 
-本手册用于发版前或本机部署后的全流程验收：场景一至七为 Windows 核心场景，全部保留；文末附「macOS 真机首测验收清单」（M1–M7）。
+本手册用于发版前或本机部署后的全流程验收：场景一至十一为 Windows 核心场景（含 v0.1.6 双原版桌面端贴合、最小化零漏出、远程 MCP 网关与单测门禁）；文末附「macOS 真机首测验收清单」（M1–M7）。
 
 ## 测试记录头
 
-- [ ] 版本：`上帝的牛马办公室 · AgentHub Mesh v0.1`
+- [ ] 版本：`上帝的牛马办公室 · AgentHub Mesh v0.1.6`
 - [ ] Windows 版本：
 - [ ] macOS 版本与芯片（Apple Silicon / Intel，可选）：
 - [ ] 屏幕分辨率与 DPI 缩放比例：
@@ -13,72 +13,100 @@
 
 ---
 
-## 场景一：一键全开启与桌面端启动
+## 场景一：一键全开启、6 引擎与 6 标签布局
 
-- [ ] **操作：** 运行 `powershell -ExecutionPolicy Bypass -File scripts\start-agenthub.ps1`。
-  - **预期：** 自动检测并启动 `hub` (`127.0.0.1:47880`)、`gemini-bridge` (`8085/8086`)、`muse-guard` (`47822`)，自动拉起本机已安装的 `Happy` / `Muse4AI` 与复用登录态的 `Gemini` Chrome 窗口，随后打开 `AgentHubShell.exe`。
+- [ ] **操作：** 运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start-agenthub.ps1`。
+  - **预期：** 自动检测并启动 `hub`（`127.0.0.1:47880` 与远程 MCP 网关 `127.0.0.1:47881`）、`gemini-bridge`（`8085/8086`）、`muse-guard`（`47822`），随后打开 `AgentHubShell.exe`；`%LOCALAPPDATA%\AgentHubMesh\logs\hub.err.log` 为空。
 - [ ] **操作：** 检查任务栏、窗口标题栏与侧边栏品牌图标。
-  - **预期：** 任务栏仅保留一个应用图标，显示 4 角落 Q 版探头（哈基米 / 白龙女 Codex / 大肥鱼 / 小缪）+ 正中星芒的圆角方形主图标。
-- [ ] **操作：** 检查左侧五个核心标签。
-  - **预期：** 依次展示「总指挥室」「Happy」「Muse4AI」「Gemini 网页端」「插件与部署库」，无任何未实装的 v0.2 占位干扰元素。
+  - **预期：** 任务栏仅保留一个应用图标；左侧依次展示 **6 个标签**：`总指挥室`、`Happy`、`Muse 桌面端`、`Muse4AI`、`Gemini 桌面端`、`插件与部署库`，无旧版 `Gemini 网页端` 残留。
+- [ ] **操作：** 检查 `GET http://127.0.0.1:47880/api/health` 与 `/api/state`。
+  - **预期：** `/api/state` 包含完整 **6 位引擎**（`dsh`、`codex`、`claude`、`gemini_web`、`agy`、`muse-ops`）；`/api/health` 的 `processes` 正确上报 `happy`、`museDesktop`、`muse4ai`、`geminiDesktop`、`chromeGemini`，且 `museWatcher`、`cospanWatcher`、`transcriptWatcher` 的 `scanErrors === 0`。
 
-## 场景二：浅色可爱风 / 星夜暗色 / 跟随系统 & 中英双语切换
+## 场景二：四态主题（浅色 / 纸墨 / 系统 / 深色）& 中英双语切换
 
-- [ ] **操作：** 点击顶栏三态主题切换器，依次切换「浅色」「系统」「深色」。
-  - **预期：** 界面与 Windows 原生窗口标题栏同步切换；默认首屏为轻盈柔和的浅色可爱风，无暗黑压抑感。
-- [ ] **操作：** 选择「系统」后，在 Windows 系统设置中切换浅色/深色模式。
-  - **预期：** 主窗口外框与界面随系统自动同步切换，文字与对比度始终清晰。
+- [ ] **操作：** 点击顶栏四态主题切换器，依次切换「浅色」「纸墨（Paper Ink）」「系统」「深色」。
+  - **预期：** 界面与 Windows 原生窗口标题栏同步切换；文字与气泡对比度清晰，无白字白底或卡片闪烁。
 - [ ] **操作：** 点击顶栏 `EN` / `中` 按钮切换中英文界面。
-  - **预期：** 导航栏、顶栏、总指挥室、贴合工具栏、插件与部署库全部即时切换为英文或简体中文，重启后保持上次选择。
+  - **预期：** 导航栏（含 `Muse Desktop` / `Gemini Desktop`）、顶栏、总指挥室、贴合工具栏、插件与部署库全部即时切换为英文或简体中文，重启后保持上次选择。
 
-## 场景三：总指挥室房间与严格 `@mention` 零广播路由
+## 场景三：总指挥室房间、三态模式与严格 `@mention` 零广播路由
 
-- [ ] **操作：** 点击「新建房间」，绑定一个本机工作区目录 `cwd`，仅开启两位引擎成员。
-  - **预期：** 房间创建成功；未加入房间的引擎无法被误派单。
+- [ ] **操作：** 新建房间绑定本机工作区 `cwd`，测试 **⚡ 执行 / 📋 规划 / 💬 对话** 三态派单模式切换。
+  - **预期：** 房间创建成功；未加入房间的引擎不会被误派单。
 - [ ] **操作：** 发送一条不带 `@` 的普通消息。
   - **预期：** **0 引擎被唤醒**，仅返回精准路由引导提示，不产生任何外部 Token 消耗。
-- [ ] **操作：** 发送 `@dsh 你好`（或点击界面角色卡片插入 `@`）。
-  - **预期：** 仅大肥鱼进入思考/执行态（头像切换姿势并点亮微光环）并回复，其他四位保持安静。
-- [ ] **操作：** 鼠标悬停旧消息点「引用回复」，再 `@` 指定引擎追问。
-  - **预期：** 引用内容随上下文一并送达被 `@` 引擎，其他引擎仍不广播。
+- [ ] **操作：** 发送 `@dsh 你好`（或点击角色卡片插入 `@`，支持 `@codex`、`@claude`、`@dsh`、`@反重力`、`@哈基米`、`@小缪`）。
+  - **预期：** 仅被点名引擎进入思考/执行态（头像切换姿势并点亮微光环）并回复，其余 5 位保持安静。
+- [ ] **操作：** 测试跨引擎接力防环（`traceId` / `hopCount` / `visitedEngines`）。
+  - **预期：** 超过 `MAX_DISPATCH_HOPS = 3` 或回派给 `visitedEngines` 中已访问过的引擎时，Hub 明确拒绝并回执防环原因，绝不死循环。
 
-## 场景四：Happy / Muse4AI / Gemini 托盘唤起、无白屏贴合与免重登
+## 场景四：双原版桌面端原生贴合（`Muse 桌面端` + `Gemini 桌面端`）与最小化/拖动零漏出
 
-- [ ] **操作：** 在 `Happy` 或 `Muse4AI` 已最小化到系统托盘的情况下，点击左侧对应标签。
-  - **预期：** `WindowDocker` 自动匹配并唤醒隐藏中的主窗口，纯无边框贴合进右侧视口，无白屏、无错位。
-- [ ] **操作：** 拖拽缩放主窗口、最大化/还原、或在 125%/150% DPI 缩放下切换标签。
-  - **预期：** 贴合窗口紧随视口对齐，工具栏常驻可点；点击「独立窗口」可完整还原标题栏与窗口位置。
-- [ ] **操作：** 在本机 Chrome 已登录 Google 账号的前提下，点击「Gemini 网页端 → 启动 / 贴合」。
-  - **预期：** 直接复用本机主力 Chrome 登录态与已装好的 `gemini-browser-mcp-enhanced` 扩展，免重新登录；且不会误吸正在浏览网页的普通 `- Google Chrome` 窗口。
-- [ ] **操作：** 静置 5 分钟以上后检查底部状态栏「Gemini 桥已连扩展」。
-  - **预期：** Manifest V3 `chrome.alarms` 心跳保活维持 WebSocket 在线，不掉线。
+- [ ] **操作：** 依次点击左侧 `Muse 桌面端`、`Gemini 桌面端`、`Muse4AI`、`Happy` 页签。
+  - **预期：**
+    - `Muse 桌面端` 精准贴合官方 `Muse.Root.exe` 主窗口（`WinUIDesktopWin32WindowClass`），**不误抓 `100×72` 悬浮小球**；
+    - `Gemini 桌面端` 精准贴合官方 `Gemini.exe` 主窗口（`title == "Gemini"`），**排除 `540×500` `"Google Gemini"` 迷你小窗**；若设置 `AGENTHUB_GEMINI_MODE=chrome`，则自动回退到复用登录态的 Chrome `--app` 窗口；
+    - 无白屏、无错位、不新增任务栏图标；点击「独立窗口」可完整还原标题栏与位置。
+- [ ] **操作：** 在贴合过 `Muse 桌面端` 与 `Gemini 桌面端` 后切回 `总指挥室`，**拖拽移动主壳位置**，然后**最小化主壳**，再**还原主壳**。
+  - **预期：**
+    - 拖拽主壳时，停靠在主壳后方的 `Gemini` 与 `Muse` 窗口同步收拢到主壳边界内，绝不探头漏边；
+    - **最小化主壳时**，`Gemini` 与 `Muse` 窗口立刻 `SW_HIDE` 隐藏，桌面上**零裸露漂浮窗**；
+    - **还原主壳后**，双窗重新收拢在主壳内侧；紧接着调用 `office_desktop_status`，双端依然返回 `running: true, uiaActive: true, inputFound: true`（耗时约 `4~6s` 并行探测）。
 
-## 场景五：插件中心、双端汉化补丁与 Happy 热配置备份
+## 场景五：Gemini 桌面端任务模式增强与图片/视频自动落盘
 
-- [ ] **操作：** 打开「插件与部署库」，点击任意服务卡片的「体检」「启动/重启」「打开目录」。
-  - **预期：** 状态准确刷新，底部命令输出面板打印完整日志。
-- [ ] **操作：** 点击 Happy / Muse4AI 的「应用补丁」或「还原补丁」。
-  - **预期：** 脚本自动定位本机安装路径并保留原版备份，升级上游客户端后可一键重打。
-- [ ] **操作：** 修改 Happy 快捷配置并点击「保存并热更新」。
-  - **预期：** 自动生成带时间戳的 `.bak-*` 备份文件后写入 `happy.toml` / `mcp.toml`，不暴露任何明文密钥。
+- [ ] **操作：** 在 `Gemini.exe` 已贴合在主壳内的状态下，通过总指挥室向 `@哈基米` 派单。
+  - **预期：** `uia-driver.ps1` 通过 Win32 `EnumWindows`（`FindTopWindowByPidAndClass`）稳定定位贴合态主窗口，自动唤醒并确认 `uiaActive && inputFound`，默认开启新对话并激活「任务」模式（`TogglePattern` 校验），严禁静默注入到旧普通对话中。
+- [ ] **操作：** 向 `@哈基米` 派发一次生图或生视频任务。
+  - **预期：** 生成完成后自动点击主聊天区下载按钮（跳过左侧边栏与迷你小窗），等待 `.crdownload`/`.tmp` 落盘完毕后自动归档到 `pictures/gemini/`（支持 `.png`/`.jpg`/`.webp`/`.mp4`），并在聊天室直接内联灯箱预览。
+- [ ] **操作：** 显式发送 `@网页gemini` 测试备选通道（或关闭 `Gemini.exe` 验证自动降级）。
+  - **预期：** 无缝切换至 `8086` 网页桥；静置 5 分钟以上，Manifest V3 `chrome.alarms` 心跳保活维持扩展在线。
 
-## 场景六：Muse 95% 免费周额度自动熔断守卫
+## 场景六：Meta Muse 异步收件箱、`MuseWatcher` 镜像、多员工路由与 95% 熔断
 
-- [ ] **操作：** 查看底部状态栏与 `GET http://127.0.0.1:47822/quota`。
-  - **预期：** 实时展示免费周额度使用率（`usedPercent`）、剩余百分比及重置日期，只读访问 `muse.sqlite`，不额外消耗上游请求。
-- [ ] **操作：** 当周额度达到 **95%**（或 `additional.usedPercent > 0`）时，尝试向 `@小缪` 派单或调用写入型工具。
-  - **预期：** 守卫硬拦截写入类调用，返回清晰的中文熔断原因与剩余比例，绝不动用永不过期的 31B 额度；同时不影响 Codex / DSH / Gemini / Antigravity 正常使用。
+- [ ] **操作：** 检查 `GET http://127.0.0.1:47880/api/health` 中的 `museWatcher` 字段及 `hub/data/muse-watcher-state.json`。
+  - **预期：** 首次启动只建基线不刷屏历史任务；当本地 `muse.sqlite` 产生新任务或雷达文件（`memory/YYYY-MM-DD.md`、`workspace/hotspot-radar/daily-brief/*.md`）更新时，只读镜像进 **「📡 Muse 雷达与任务」** 房间并同步到手机 Happy。
+- [ ] **操作：** 向 `@小缪` 派单测试桌面端自动唤醒与 `office_inbox` 队列（`office_pull_inbox` / `office_complete_inbox`）；并测试 `@小缪:<handle>` 或 `@muse-ops` 路由到 `47822` 多员工池。
+  - **预期：** 桌面端未激活时自动预热唤醒；前台护栏命中时安全入队不打扰当前输入窗口；子岗位标签准确分流至对应员工。
+- [ ] **操作：** 查看 `GET http://127.0.0.1:47822/quota`，并在周额度达到 **95%**（或 `additional.usedPercent > 0`）时测试写入型调用。
+  - **预期：** 守卫只读检测并硬拦截写入型工具，绝不动用永不过期付费余额；不影响其他五位引擎正常使用。
 
-## 场景七：推送前隐私扫描门禁
+## 场景七：统一远程 MCP 网关（`:47881`）、OAuth 2.1 与 Secret Shield
 
-- [ ] **操作：** 点击左下角「隐私扫描」或运行 `powershell -ExecutionPolicy Bypass -File scripts\scan-privacy.ps1`。
-  - **预期：** 扫描全仓库文本与产物，确保 0 硬编码本机用户路径、0 API Key/JWT、0 Tailscale 域名、0 `.bak`/`.log`/`.asar`/`.exe` 残留后退出码为 `0`。
+- [ ] **操作：** 访问 `GET http://127.0.0.1:47881/.well-known/oauth-authorization-server` 与 `/.well-known/oauth-protected-resource`。
+  - **预期：** 返回合规 RFC 8414 / 9728 JSON 元数据，仅绑定 `127.0.0.1`。
+- [ ] **操作：** 验证一次性 PIN 门禁（错误 5 次触发 5 分钟锁定）与 PKCE S256 换取令牌，并通过 `/mcp` 与 `/mcp/c/:clientId/:secret` 调用 `office_*` 工具。
+  - **预期：** 鉴权严格生效；返回结果若包含类密钥/令牌字面量，经 Secret Shield 自动打码脱敏，同时保留代码标识符与 `image` base64 数据。
+
+## 场景八：Happy 手机 / iPad 零 Token 双向总指挥室
+
+- [ ] **操作：** 打开手机 Happy → `Artifacts` → **「🧭 牛马办公室 · 总指挥室」**。
+  - **预期：** 展示牛马办公室专属 Logo，可实时切换/新建/删除房间、切换 **👑 总指挥**、`+` 上传压缩图片并 `@` 派单，额外消耗 **0 Token**。
+
+## 场景九：插件中心、双端汉化补丁与 Happy 热配置备份
+
+- [ ] **操作：** 打开「插件与部署库」，点击卡片的「体检」「启动/重启」「应用补丁 / 还原补丁」及 Happy 配置「保存并热更新」。
+  - **预期：** 状态刷新准确；改写 `happy.toml` / `mcp.toml` 前自动生成 `.bak-*` 备份，绝不暴露明文密钥。
+
+## 场景十：全量自动化语法检查与 6 套单测（58 个用例）
+
+- [ ] **操作：** 在仓库根目录运行：
+  ```powershell
+  npm.cmd run check
+  npm.cmd test
+  ```
+  - **预期：** 22 个核心 JS/MJS 文件语法检查退出码 `0`；**6 套单测共 58 个用例全部通过，0 失败**；PowerShell 脚本（`start-agenthub.ps1`、`register-hub-autostart.ps1`、`uia-driver.ps1`）解析 `0` 错误；`scripts/build-shell.ps1` 编译 `0 errors, 0 warnings`。
+
+## 场景十一：推送前隐私扫描门禁
+
+- [ ] **操作：** 点击左下角「隐私扫描」或运行 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\scan-privacy.ps1`。
+  - **预期：** 扫描全仓库文本与产物，确保 0 硬编码本机用户路径、0 API Key/JWT、0 Tailscale 私人域名、0 `.bak`/`.log`/`.asar`/`.exe` 残留后退出码为 `0`。
 
 ---
 
 ## macOS 真机首测验收清单
 
-> 适用范围：macOS 12+，Apple Silicon（`arm64`）与 Intel（`x86_64`）。Windows 场景一至七全部保留；macOS 首测按 M1–M7 逐项勾选。命令均在仓库根目录执行。
+> 适用范围：macOS 12+，Apple Silicon（`arm64`）与 Intel（`x86_64`）。Windows 场景一至十一全部保留；macOS 首测按 M1–M7 逐项勾选。命令均在仓库根目录执行。
 
 ### macOS 测试记录头
 
@@ -100,79 +128,39 @@
   - **预期：** 与 `xattr` 等效，仅对该应用完成首次放行。
 - [ ] **操作：** 执行 `spctl -a -vv "/Applications/Gods Workhorse Office.app"` 查看签名/公证状态。
   - **预期：** 未公证构建显示 rejected / Unnotarized，属预期；不得因此执行 `spctl --master-disable`。
-- [ ] **操作：** 若 DMG 内应用名与上述路径不同，改用实际名称重复上述步骤。
-  - **预期：** 文档中的路径与 DMG 实际名称一致，不产生“文件不存在”错误。
 
-### M2：Hub / Bridge / Guard 端口与健康检查
+### M2：Hub / Remote Gateway / Bridge / Guard 端口与健康检查
 
 - [ ] **操作：** 运行 `bash scripts/start-agenthub.sh`，等待日志出现 ready。
-  - **预期：** Hub `47880`、Gemini 桥 `8085/8086`、Muse 守卫 `47822` 全部在 `127.0.0.1` 监听。
-- [ ] **操作：** 依次执行 `lsof -nP -iTCP:47880 -sTCP:LISTEN`、`lsof -nP -iTCP:8085 -sTCP:LISTEN`、`lsof -nP -iTCP:8086 -sTCP:LISTEN`、`lsof -nP -iTCP:47822 -sTCP:LISTEN`。
-  - **预期：** 仅见 `127.0.0.1` / `[::1]`，无 `*:端口` 或 `0.0.0.0:端口`。
-- [ ] **操作：** 执行 `curl --noproxy '*' -fsS http://127.0.0.1:47880/api/health`、`curl --noproxy '*' -fsS http://127.0.0.1:47880/api/state`、`curl --noproxy '*' -fsS http://127.0.0.1:8086/health`、`curl --noproxy '*' -fsS http://127.0.0.1:47822/quota`。
-  - **预期：** Hub 返回 `"ok": true`；Bridge 返回 `extensionConnected` 字段；Guard 返回 `usedPercent` / `remainingPercent` / `resetsOn`。
-- [ ] **操作：** 重复执行一次启动脚本。
-  - **预期：** 已占用端口被识别并复用，不重复拉起进程、不报端口冲突。
-- [ ] **操作：** 检查 `~/Library/Logs/AgentHubMesh/`。
-  - **预期：** Hub / bridge / guard 的 `.out.log` / `.err.log` 正常生成，无持续报错。
+  - **预期：** Hub `47880`、远程 MCP 网关 `47881`、Gemini 桥 `8085/8086`、Muse 守卫 `47822` 全部仅在 `127.0.0.1` / `[::1]` 监听，无 `0.0.0.0` 或 `*`。
+- [ ] **操作：** 依次请求 `http://127.0.0.1:47880/api/health`、`http://127.0.0.1:47880/mcp`、`http://127.0.0.1:47881/.well-known/oauth-authorization-server`、`http://127.0.0.1:8086/health`、`http://127.0.0.1:47822/quota`。
+  - **预期：** 全部返回 `200 OK` 合法 JSON；重复运行启动脚本复用端口不报错；`~/Library/Logs/AgentHubMesh/` 无持续报错。
 
 ### M3：内置 Chromium 登录 Gemini 与桥接
 
 - [ ] **操作：** 打开 shell-electron 的 Gemini 标签页，确认是内置 Chromium 视图而非外部 Chrome 窗口。
   - **预期：** 窗口内直接加载 `https://gemini.google.com`，带返回/前进/刷新/地址栏。
 - [ ] **操作：** 手动登录 Google 账号并发送一条测试对话。
-  - **预期：** 登录与对话成功；测试过程不自动填写账号、密码、2FA 或 CAPTCHA，遇到登录环节停下来交给人。
-- [ ] **操作：** 回到总指挥室检查 Gemini 桥状态，或执行 `curl --noproxy '*' -fsS http://127.0.0.1:8086/health`。
-  - **预期：** `extensionConnected: true`（Electron 预加载注入视为已连接），`127.0.0.1:8085` 存在已建立连接。
-- [ ] **操作：** 在 Gemini 视图的开发者工具执行 `navigator.userAgent`。
-  - **预期：** 不含 `Electron/` 标识，页面不因 UA 被 Google 拒绝。
-- [ ] **操作：** 让 Gemini 生成一张图片并回传。
-  - **预期：** 图片无损落盘，并在总指挥室灯箱可见（若本轮范围包含生图）。
+  - **预期：** 登录与对话成功；测试过程不自动填写账号、密码、2FA 或 CAPTCHA。
+- [ ] **操作：** 检查 `http://127.0.0.1:8086/health` 及视图 `navigator.userAgent`。
+  - **预期：** `extensionConnected: true`，UA 不含 `Electron/` 标识；生图可无损落盘并在总指挥室灯箱预览。
 
 ### M4：Happy 自动汉化
 
-- [ ] **操作：** 打开 Happy 标签页，完成或复用登录。
-  - **预期：** 加载 Happy Web，不依赖外部 Happy Desktop 窗口。
-- [ ] **操作：** 等待注入脚本执行，必要时刷新一次。
-  - **预期：** 主要导航、按钮、设置项自动显示为简体中文；无需手动安装扩展，也不改动官方 `app.asar`。
-- [ ] **操作：** 切换页面后重启应用再看。
-  - **预期：** 汉化自动重新注入，不破坏登录态，不修改签名应用本体。
-- [ ] **操作：** 打开 Happy 设置 / 会话列表抽查中英文混排。
-  - **预期：** 无大块未翻译区域、无明显遮挡或按钮错位。
+- [ ] **操作：** 打开 Happy 标签页，完成或复用登录并重启一次验证。
+  - **预期：** 自动注入简体中文且重启后保持登录态，不改动官方 `app.asar`，无大块未翻译或错位。
 
-### M5：Muse 额度守卫
+### M5：Muse 额度守卫与只读 `MuseWatcher`
 
-- [ ] **操作：** 确认 MuseStudio / Muse4AI 已启动且本地 `muse.sqlite` 存在，打开 Muse 标签页。
-  - **预期：** Muse 工作台加载正常；守卫可读取 `~/Library/Application Support/MuseStudio/data/muse.sqlite`（或 `MUSE_DB_PATH` 指定路径）。
-- [ ] **操作：** 执行 `curl --noproxy '*' -fsS http://127.0.0.1:47822/quota`。
-  - **预期：** 返回当前账号 `usedPercent`、剩余比例与重置日期；读取为只读，不新增上游请求。
-- [ ] **操作：** 可选：先停掉已运行的守卫，再用独立测试端口与 0 阈值启动 `MUSE_GUARD_PORT=47922 MUSE_GUARD_MAX_WEEKLY_PCT=0 node services/muse-quota-guard/guard-proxy.mjs`，随后向 `http://127.0.0.1:47922/mcp` 调用一次写入型工具。
-  - **预期：** 写入被硬拦截并返回熔断原因；验完立即停掉测试进程，恢复默认端口与 95% 阈值，不修改用户持久配置。
-- [ ] **操作：** 真实额度达到 95%（或 `additional.usedPercent > 0`）时派单 `@小缪`。
-  - **预期：** 写入型调用被拦截，查询/历史与其他四引擎不受影响，永不过期附加额度不被动用。
+- [ ] **操作：** 确认本地 `muse.sqlite` 存在，检查 `http://127.0.0.1:47822/quota` 与 `/api/health` 中的 `museWatcher`。
+  - **预期：** 只读返回 `usedPercent` / `remainingPercent` / `resetsOn`；独立端口测试 `MUSE_GUARD_MAX_WEEKLY_PCT=0` 时写入型工具被硬拦截，其余五引擎不受影响。
 
 ### M6：LaunchAgents 开机自启
 
-- [ ] **操作：** 先向用户确认，再执行 `bash services/gemini-web-bridge/register-autostart.sh` 与 `bash services/muse-quota-guard/register-autostart.sh`。
-  - **预期：** `~/Library/LaunchAgents/com.agenthub.gemini-bridge.plist` 与 `com.agenthub.muse-guard.plist` 生成并通过 `plutil -lint`。
-- [ ] **操作：** 执行 `launchctl print "gui/$(id -u)/com.agenthub.gemini-bridge"` 与 `launchctl print "gui/$(id -u)/com.agenthub.muse-guard"`。
-  - **预期：** 两个 job 均为 loaded/running；`8085/8086` 与 `47822` 可访问。
-- [ ] **操作：** 注销并重新登录 macOS（或重启）。
-  - **预期：** 两个服务自动恢复，无需手动打开终端；日志继续写入 `~/Library/Logs/AgentHubMesh/`。
-- [ ] **操作：** 执行 `bash services/gemini-web-bridge/register-autostart.sh --uninstall` 与 `bash services/muse-quota-guard/register-autostart.sh --uninstall`。
-  - **预期：** plist 被移除、job 被 bootout，对应端口释放。
+- [ ] **操作：** 向用户确认后执行 `bash services/gemini-web-bridge/register-autostart.sh` 与 `bash services/muse-quota-guard/register-autostart.sh`，用 `plutil -lint` 与 `launchctl print` 检验，测试完成后可 `--uninstall` 清理。
+  - **预期：** plist 合法加载，注销重登自动恢复，`--uninstall` 后端口干净释放。
 
-### M7：shell-electron 窗口与快捷键
+### M7：shell-electron 窗口、快捷键与门禁
 
-- [ ] **操作：** 启动 shell-electron，检查主窗口。
-  - **预期：** 单一原生窗口，总指挥室 / Gemini / Happy / Muse 标签可切换；无白屏、无错位、无多余 Dock 图标。
-- [ ] **操作：** 拖拽缩放、最大化/还原、切换标签。
-  - **预期：** 各 `WebContentsView` 跟随窗口尺寸；地址栏与工具栏不错位。
-- [ ] **操作：** 在总指挥室输入框选中文本，按 `Cmd+C` / `Cmd+V`；再到 Gemini、Happy、Muse 标签重复。
-  - **预期：** 复制粘贴在每个视图内均生效；`Cmd+A`、`Cmd+Z` 等常规编辑快捷键可用。
-- [ ] **操作：** 关闭窗口后重新打开。
-  - **预期：** 应用正常退出；其拉起的本地服务被清理，已存在的外部服务不被误杀。
-- [ ] **操作：** 检查菜单栏与 Dock。
-  - **预期：** 原生菜单含复制/粘贴/全选；Dock 图标与版本信息正常。
-- [ ] **操作：** 在 Retina 与“更多空间”缩放下重复切标签。
-  - **预期：** 文字与 Web 视图清晰，无缩放模糊或点击偏移。
+- [ ] **操作：** 启动 shell-electron，切换全部标签并测试拖拽缩放、Retina 缩放及 `Cmd+C/V/A/Z`，再在仓库根执行 `npm run check && npm test && bash scripts/scan-privacy.sh`。
+  - **预期：** 单一原生窗口无白屏/错位，常规编辑快捷键有效，**58/58** 单测通过且隐私扫描 **0 问题**。

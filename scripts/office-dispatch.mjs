@@ -75,6 +75,7 @@ function parseArgs(argv) {
     createRoom: false,
     cwd: null,
     targetEngine: null,
+    mode: "act",
     json: false,
     parts: [],
   };
@@ -85,6 +86,7 @@ function parseArgs(argv) {
     else if (a === "--room" && argv[i + 1]) opts.roomName = argv[++i];
     else if (a === "--cwd" && argv[i + 1]) opts.cwd = argv[++i];
     else if (a === "--target" && argv[i + 1]) opts.targetEngine = argv[++i];
+    else if (a === "--mode" && argv[i + 1]) opts.mode = argv[++i];
     else if (a === "--create") opts.createRoom = true;
     else if (a === "--json") opts.json = true;
     else opts.parts.push(a);
@@ -116,6 +118,7 @@ async function main() {
         ...(opts.createRoom ? { createRoom: true } : {}),
         ...(opts.cwd ? { cwd: opts.cwd } : {}),
         ...(opts.targetEngine ? { targetEngine: opts.targetEngine } : {}),
+        ...(opts.mode ? { mode: opts.mode } : {}),
       },
     },
   };

@@ -27,8 +27,8 @@ export const ENGINES = [
   {
     id: "gemini_web",
     name: "哈基米",
-    nameEn: "Gemini Web",
-    fullName: "Gemini 网页端（Q 版）",
+    nameEn: "Gemini",
+    fullName: "Gemini 桌面端（Q 版）",
     short: "GEM",
     color: "#818CF8",
     soft: "rgba(129,140,248,0.14)",
@@ -102,7 +102,7 @@ export const ENGINES = [
     aliasEn: "@muse",
     role: "调研 · 文案与创意",
     roleEn: "Research · Copywriting",
-    dock: "muse4ai"
+    dock: "muse"
   }
 ];
 

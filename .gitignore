@@ -56,3 +56,6 @@ profiles/
 Thumbs.db
 desktop.ini
 .serena/
+
+services/local-tool-engine/node_modules/
+services/local-tool-engine/package-lock.json

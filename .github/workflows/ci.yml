@@ -31,17 +31,30 @@ jobs:
       - name: PowerShell script syntax check
         shell: pwsh
         run: |
-          $t = $null; $e = $null
-          $null = [System.Management.Automation.Language.Parser]::ParseFile('scripts/start-agenthub.ps1', [ref]$t, [ref]$e)
-          if ($e.Count -gt 0) {
-            $e | ForEach-Object { Write-Error $_.Message }
-            exit 1
+          $failed = $false
+          foreach ($psFile in @(
+            'scripts/start-agenthub.ps1',
+            'scripts/register-hub-autostart.ps1',
+            'services/desktop-agent-bridge/uia-driver.ps1'
+          )) {
+            $t = $null; $e = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($psFile, [ref]$t, [ref]$e)
+            if ($e.Count -gt 0) {
+              $e | ForEach-Object { Write-Error ($psFile + ': ' + $_.Message) }
+              $failed = $true
+            } else {
+              Write-Host "PowerShell syntax OK: $psFile ($($t.Count) tokens)"
+            }
           }
-          Write-Host "PowerShell syntax OK ($($t.Count) tokens)"
+          if ($failed) { exit 1 }
 
       - name: Privacy & leak scan
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/scan-privacy.ps1
+
+      - name: Run hub tests
+        shell: pwsh
+        run: npm test
 
   verify-macos:
     runs-on: macos-15-intel
@@ -95,6 +108,10 @@ jobs:
       - name: Privacy & leak scan (bash parity)
         shell: bash
         run: bash scripts/scan-privacy.sh
+
+      - name: Run hub tests
+        shell: bash
+        run: npm test
 
       - name: Electron shell syntax check
         shell: bash

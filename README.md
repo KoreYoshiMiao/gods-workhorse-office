@@ -14,7 +14,7 @@
   <p><em>上帝的牛马办公室（AgentHub Mesh）— 六位 AI 同窗待命，@ 谁谁干活，手机随时零 Token 远程指挥。</em></p>
   <p>
     <a href="./README_zh.md">简体中文</a> ·
-    <a href="./docs/RELEASE_NOTES_v0.1.5.md">v0.1.5 Release Notes</a> ·
+    <a href="./docs/RELEASE_NOTES_v0.1.6.md">v0.1.6 Release Notes</a> ·
     <a href="#-download--install">Download</a> ·
     <a href="#2--control-from-your-phone--ipad-v014--zero-extra-tokens">Mobile Guide</a> ·
     <a href="./DEPLOY_FOR_AGENT.md">Agent Auto-Deploy</a> ·
@@ -29,17 +29,19 @@
 
 ## In One Sentence: What Does It Solve?
 
-Using **DeepSeek**, **Codex**, **Claude Code**, **Gemini Web**, **Antigravity**, and **Meta Muse** together usually means juggling six windows, copy-pasting prompts, accidentally burning tokens on idle models, clicking "Save As" on web images, and losing control the moment you step away from your desk.
+Using **DeepSeek**, **Codex**, **Claude Code**, **Gemini**, **Antigravity**, and **Meta Muse** together usually means juggling six windows, copy-pasting prompts, accidentally burning tokens on idle models, clicking "Save As" on web images, and losing control the moment you step away from your desk.
 
 **God's Workhorse Office** puts all six AI teammates into **one window**:
 - **Mention-only routing (`@`)**: Only the teammate you explicitly `@mention` wakes up — zero broadcast waste;
 - **Control from your phone / iPad**: Open Happy on your phone to browse rooms, send prompts, upload photos (`+`), and switch the active commander with **0 extra LLM tokens**;
-- **Unlock free web quotas safely**: Turn your logged-in Gemini Web & Meta Muse quotas into local tools (saving generated images & videos straight to disk), with a **95% weekly free-quota circuit breaker** that never touches your paid balance.
+- **Dual native desktop collaboration (`v0.1.6` default primary channel)**: Gemini Desktop and Meta Muse Desktop take dispatches directly, while the 8086 web bridge and the 47822 multi-employee pool stay as seamless fallbacks and specialist lanes;
+- **Unified remote MCP gateway (`:47881`)**: clean-room OAuth 2.1 (PKCE S256) + one-time PIN so any remote client can safely reach your local office;
+- **Unlock free quotas safely**: Turn your logged-in Gemini & Meta Muse quotas into local tools (saving generated images & videos straight to disk), with a **95% weekly free-quota circuit breaker** that never touches your paid balance.
 
 | Who You Are | Instant Wins |
 |---|---|
-| **👨‍💻 Developers & Power Users** | End 6-window juggling; appoint any engine as **👑 Commander** with full cross-dispatch; switch cleanly between **⚡ Act / 📋 Plan / 💬 Chat** modes; step away from your desk and keep steering tasks right from your phone via Happy. |
-| **🎬 Creators & Solo Builders** | Unlock **Gemini Web** & **Meta Muse** free/subscription web quotas (with Muse4AI multi-account switching), pull lossless images & videos straight to disk, and pair with DeepSeek/Muse for natural copywriting. |
+| **👨‍💻 Developers & Power Users** | End 6-window juggling; appoint any engine as **👑 Commander** with full cross-dispatch; switch cleanly between **⚡ Act / 📋 Plan / 💬 Chat** modes; native desktop collaboration so Gemini & Muse work right on your desktop; step away and keep steering tasks from your phone via Happy. |
+| **🎬 Creators & Solo Builders** | Unlock **Gemini** & **Meta Muse** free/subscription quotas (with Muse4AI multi-account switching), pull lossless images & videos straight to disk (`pictures/gemini/`), and pair with DeepSeek/Muse for natural copywriting. |
 
 ---
 
@@ -61,7 +63,7 @@ Using **DeepSeek**, **Codex**, **Claude Code**, **Gemini Web**, **Antigravity**,
 
 ### 2. 📱 Control from Your Phone / iPad (`v0.1.4` · Zero Extra Tokens)
 
-| Happy `Artifacts` Entry · Custom Office Logo Cover | Live iPhone Capture · All 5 Teammates Replying |
+| Happy `Artifacts` Entry · Custom Office Logo Cover | Live iPhone Capture · All Teammates Replying (v0.1.4 capture; v0.1.6 has 6) |
 |---|---|
 | <img src="./docs/screenshots/mobile-happy-entry.png" alt="Happy Mobile Artifacts Entry with Office Logo" width="320" /> | <img src="./docs/screenshots/mobile-happy-chat.png" alt="Happy Mobile Command Room 5-Engine Roll Call" width="320" /> |
 
@@ -70,14 +72,14 @@ Using **DeepSeek**, **Codex**, **Claude Code**, **Gemini Web**, **Antigravity**,
 2. **Open Happy App → `Artifacts`**: Tap **`Artifacts`** (not the `RECENT` LLM thread list — running as an Artifact guarantees **0 extra LLM tokens**) and open **「🧭 牛马办公室 · 总指挥室」** with the Office logo.
 3. **Full remote control on the go**:
    - Tap **「房间 ▼」** (top-left) to switch, create, or delete rooms;
-   - Tap any of the 5 chibi avatars at the top to switch the active **👑 Commander** (syncs straight back to desktop);
+   - Tap any of the 6 chibi avatars at the top to switch the active **👑 Commander** (syncs straight back to desktop);
    - Tap **`+`** to attach compressed photos from your phone, use quick `@` pills to dispatch, and tap or scroll the chat area to dismiss the keyboard.
 
 ---
 
 ## Meet the Six Chibi Teammates
 
-In `v0.1.5`, **Claude (`@claude` / `@cc`)** joins as the 6th engine with matching **2-head-tall chibi art**, alongside the new **Paper Ink editorial theme**, **⚡ Act / 📋 Plan / 💬 Chat** mode switcher, **automatic multi-agent room mirroring**, and **ACK + auto-tab hardening** for Gemini Web!
+In `v0.1.6`, **Gemini Desktop** and **Meta Muse Desktop** become the default primary channels: Hakimi works in your desktop Gemini app and Xiao Miu works in your desktop Meta Muse app. The 8086 web bridge and the 47822 multi-employee pool move to seamless fallback / specialist roles and stay callable by explicit `@mention`.
 
 | Teammate | Persona | Specialty | When to `@mention` |
 |---|---|---|---|
@@ -93,18 +95,26 @@ In `v0.1.5`, **Claude (`@claude` / `@cc`)** joins as the 6th engine with matchin
 ## Six Highlights Users Love
 
 1. **Strict `@mention` Routing — Zero Accidental Broadcasts**  
-   Messages without an `@mention` wake nobody up. Mention one teammate, and only that teammate spends tokens.
-2. **Zero-Token Mobile & iPad Control (`v0.1.4`)**  
-   Every desktop room, history, commander switch, and mobile photo upload syncs live through Happy's local Artifact channel without touching any LLM context window.
-3. **Turn Free Web Quotas into Local Tools**  
-   Reuse your existing **Gemini Web** (chat + image) and **Meta Muse** (chat + image + video, plus Muse4AI multi-account switching) quotas — generated images and videos save losslessly to disk with inline lightbox preview.
-4. **95% Free Weekly Quota Circuit-Breaker for Muse**  
-   <p align="center"><img src="./docs/images/safety.webp" alt="95% Weekly Quota Guard" width="760" /></p>
-   Reads local quota status in read-only mode and automatically pauses write dispatches at **95%** so your never-expiring paid balance stays untouched, while switching accounts or using the other 4 engines keeps working.
-5. **Transparent Multi-Agent Collaboration — No Black-Box Runs**  
-   Whether you dispatch from the Command Room or an external coding agent delegates work behind the scenes, every task appears live in the matching project room (strictly isolated by working directory).
-6. **Bilingual Polish & Anti-Sleep Reliability**  
-   Full Simplified Chinese localization for **Muse4AI** (2,386 strings) & **Happy Desktop** (2,821 strings / 99.56%), instant **`中 / EN`** UI toggle, Light/Dark/System themes, one-click health check & repair, and background anti-throttling so Gemini & extensions stay responsive even while minimized.
+   Messages without an `@mention` wake nobody up. Mention one teammate, and only that teammate spends tokens. On top of that, **bidirectional loop protection** stamps every dispatch with `traceId` / `hopCount` / `visitedEngines`, so an engine already visited on the same trace is never dispatched again — no infinite cross-engine loops.
+
+2. **Dual Native Desktop Collaboration (`v0.1.6` default primary channel)**  
+   Gemini Desktop and Meta Muse Desktop now take dispatches by default and work directly in your already signed-in desktop apps. The **8086 web bridge** (`@网页gemini`) and the **47822 multi-employee pool** (`@muse-ops` / `@小缪员工` / `@小缪:<handle>`) remain available as seamless fallbacks and specialist lanes. If Gemini Desktop is unavailable, dispatches automatically degrade to the 8086 web bridge — work never drops.
+
+3. **Unified Remote MCP Gateway (`:47881`) + Clean-Room OAuth 2.1**  
+   A local unified remote MCP gateway exposes a Streamable HTTP MCP endpoint guarded by **clean-room OAuth 2.1 authorization code + PKCE S256** and a **one-time PIN** (retrievable only on local loopback, 5 failed attempts → 5-minute lock). **Secret Shield** redacts API keys, tokens and personal paths out of `office_*` tool responses, and **Tailscale Funnel** support lets remote clients reach the office without the Hub ever exposing plaintext secrets.
+
+4. **Gemini Desktop Enhancements: Task Mode + Media Auto-Save + Native Docking**  
+   Gemini Desktop gains task-mode enhancements plus **automatic image/video (`.png` / `.mp4`) archiving** into `pictures/gemini/` with inline lightbox preview. The former 「Gemini 网页端」 tab is now renamed **Gemini Desktop** (「Gemini 桌面端」), and its status dot links both the `Gemini.exe` process and the web bridge. On Windows, the native borderless shell docks **`Gemini.exe`**, **excludes the 540×500 mini window**, and supports **hiding the main window as a fallback**; set `AGENTHUB_GEMINI_MODE=chrome` to roll back to the legacy Chrome web channel.
+
+5. **Meta Muse Desktop: Async Inbox + Read-Only Mirror + 95% Hard Fuse**  
+   Adds an **`office_inbox` async inbox** (`office_pull_inbox` / `office_complete_inbox`) and **auto-wake prewarm**, so the desktop app is launched and woken before dispatch. **`MuseWatcher`** mirrors local SQLite in read-only mode, syncing Muse tasks and radar files into the **「📡 Muse 雷达与任务」** room and straight to your phone via Happy. Sub-roles support multi-employee routing via `@小缪:handle` / `@muse:handle`. The **95% weekly quota hard circuit-breaker** still protects your never-expiring paid balance. On Windows, an independent **Muse Desktop** (「Muse 桌面端」) native borderless tab docks the official Meta Muse desktop app (`Muse.Root.exe`, excluding the 100×72 topmost floating orb by window class and style), while the existing **Muse4AI** and **Happy** tabs keep one-click switching and stay resident prewarmed in the background.
+
+6. **Full 6-Suite Unit Coverage (58 Test Cases) + Bilingual Polish**  
+   New suites cover the desktop bridge, inbox, Muse mirror and remote gateway — **6 suites / 58 test cases, all green** (`npm test`). Also retained: full Simplified Chinese localization for **Muse4AI** (2,386 strings) & **Happy Desktop** (2,821 strings / 99.56%), instant **`中 / EN`** UI toggle, Light/Dark/System themes, one-click health check & repair, and background anti-throttling so Gemini & extensions stay responsive even while minimized.
+
+<p align="center">
+  <img src="./docs/images/safety.webp" alt="95% Weekly Quota Guard" width="760" />
+</p>
 
 <p align="center">
   <img src="./docs/screenshots/plugins-happy-config.png" alt="Plugins & Deploy Hub + Happy Hot Config" width="840" />
@@ -121,22 +131,23 @@ Grab the latest build from **Assets** on the GitHub **[Releases](https://github.
 | Edition | What's Inside | Best For |
 |---|---|---|
 | **1. All-in-One Edition** | **One installer with everything bundled**: Command Room + embedded Happy Desktop (auto-downloads official `happy-agent`) + embedded Muse4AI + built-in Gemini browser. | **Most Windows users** and all **macOS (Apple Silicon & Intel) users**. |
-| **2. Windows Lite Edition** | **`<270 KB` native Windows shell**: borderlessly docks your **already installed** Happy, Muse4AI, and Chrome with instant startup and minimal RAM. | **Windows power users** who already maintain local apps and want ultra-lightweight docking. |
+| **2. Windows Lite Edition** | **`<270 KB` native Windows shell**: borderlessly docks your **already installed** Happy, Meta Muse Desktop, Muse4AI, and Gemini Desktop (or Chrome) with instant startup and minimal RAM. | **Windows power users** who already maintain local apps and want ultra-lightweight docking. |
 
-### `v0.1.5` Package Guide
+### `v0.1.6` Package Guide
 
 | Your Machine | Download This File |
 |---|---|
-| **Windows (Recommended Installer)** | `Gods.Workhorse.Office.Setup.0.1.5.exe` (~150 MB) |
-| **Windows (Portable, No Install)** | `Gods.Workhorse.Office-0.1.5-win.zip` (extract & run `Gods Workhorse Office.exe`) |
-| **Mac · Apple Silicon (M1 / M2 / M3 / M4)** | `Gods.Workhorse.Office-0.1.5-arm64.dmg` (recommended) or `arm64-mac.zip` |
-| **Mac · Intel** | `Gods.Workhorse.Office-0.1.5.dmg` (recommended) or `-mac.zip` |
-| **Windows Lite (Full Portable Pack)** | `gods-workhorse-office-lite-win-x64-v0.1.5.zip` (~10.6 MB) |
-| **Windows Lite Shell Only (Existing Repo)** | `AgentHubShell-v0.1.5.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
+| **Windows (Recommended Installer)** | `Gods.Workhorse.Office.Setup.0.1.6.exe` (~150 MB) |
+| **Windows (Portable, No Install)** | `Gods.Workhorse.Office-0.1.6-win.zip` (extract & run `Gods Workhorse Office.exe`) |
+| **Mac · Apple Silicon (M1 / M2 / M3 / M4)** | `Gods.Workhorse.Office-0.1.6-arm64.dmg` (recommended) or `arm64-mac.zip` |
+| **Mac · Intel** | `Gods.Workhorse.Office-0.1.6.dmg` (recommended) or `-mac.zip` |
+| **Windows Lite (Full Portable Pack)** | `gods-workhorse-office-lite-win-x64-v0.1.6.zip` (~10.6 MB) |
+| **Windows Lite Shell Only (Existing Repo)** | `AgentHubShell-v0.1.6.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
 
 > **First-Launch Tips:**
 > - **Happy tab on a fresh machine**: The All-in-One app automatically downloads and SHA-256 verifies official `happy-agent` from `slopus/happy-agent` — just wait for the progress bar.
 > - **macOS Gatekeeper notice**: Open-source builds are not Apple-notarized yet. Right-click the app in Finder → **Open** once (or run `xattr -cr "/Applications/Gods Workhorse Office.app"`).
+> - **Want the legacy Chrome web channel for Gemini?** Set the environment variable `AGENTHUB_GEMINI_MODE=chrome` to roll back; other engines are unaffected.
 
 ### Let Your AI Agent Deploy It for You
 
@@ -189,6 +200,11 @@ bash services/muse-quota-guard/register-autostart.sh
 # Append --uninstall to remove
 ```
 
+**Run the test suites (6 suites / 58 cases):**
+```bash
+npm test
+```
+
 See [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) for the full end-to-end verification walkthrough, and run `scripts/scan-privacy.ps1` (or `bash scripts/scan-privacy.sh`) before pushing.
 
 </details>
@@ -196,7 +212,15 @@ See [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) for the full end-to-end ver
 <details>
 <summary><strong>2. Engineering Architecture & Safety Mechanisms</strong></summary>
 
-- **`<270 KB` Native Windows Borderless Docking (`shell-win/`)**: Compiles in ~2s via built-in `csc.exe`, avoids cross-process `SetParent` and `WS_POPUP` swapchain breakage by combining `SetWindowRgn`, `GWLP_HWNDPARENT`, and `PerMonitorV2` DPI tracking, with Chrome anti-throttling flags built in.
+- **Unified Remote MCP Gateway (`hub/lib/remote-gateway.mjs` + `hub/lib/oauth2-gate.mjs`, `:47881`)**: Loopback-only listener that aggregates `office_*` tools with the managed tool engine; implements RFC 9728 / 8414 / 7591 metadata, Dynamic Client Registration, OAuth 2.1 authorization code + **PKCE S256**, a **one-time PIN** (scrypt-hashed, 5 failures → 5 min lock) and non-rotating refresh tokens; supports SecretPath (`/mcp/c/:clientId/:secret`) and Bearer tokens, and reverse-proxies `/_office_auth/login` and the Web UI to the 47880 Hub.
+- **Secret Shield Outbound Redaction (`hub/lib/remote-gateway.mjs`)**: Every `office_*` tool response is scrubbed by a clean-room redactor that masks secrets, tokens and personal paths while preserving code identifiers and image base64 payloads.
+- **Tailscale Funnel Support**: The Hub probes `TAILSCALE_FUNNEL_URL` / `OFFICE_FUNNEL_URL` read-only and reports Funnel status; Funnel itself is managed on the Tailscale side and the Hub never exposes plaintext secrets.
+- **Dual Native Desktop Collaboration (`services/desktop-agent-bridge/`)**: `bridge.mjs` + `uia-driver.ps1` drive Gemini and Meta Muse desktops through Windows UI Automation; before dispatch, `ensureDesktopAppReady` launches and wakes the app (auto-launch / auto-wake prewarm) and results return through a file-receipt protocol; Gemini failures degrade to the 8086 web bridge.
+- **Gemini Desktop Task Mode + Media Auto-Save + Native Docking**: Task-mode enhancements plus automatic `.png` / `.mp4` archiving into `pictures/gemini/` (overridable via `GEMINI_IMAGES_DIR`); the former 「Gemini 网页端」 tab is now **Gemini Desktop** (「Gemini 桌面端」), with its status dot linked to both the `Gemini.exe` process and the web bridge; the Windows shell natively docks `Gemini.exe`, **excludes the 540×500 mini window** by title and size, and supports hiding the main window as a fallback; `AGENTHUB_GEMINI_MODE=chrome` rolls back to the Chrome web channel.
+- **Meta Muse Desktop Async Inbox + Read-Only Mirror (`hub/lib/desktop-inbox.mjs` + `hub/lib/muse-watcher.mjs`) + Windows Native Dock Tab**: The `office_inbox` queue catches tasks when the desktop app is busy or the foreground guard fires, letting a Meta Muse scheduled task (or `office_pull_inbox` / `office_complete_inbox`) pick them up and reply. `MuseWatcher` opens local `muse.sqlite` via `node:sqlite` in `readOnly` mode and mirrors tasks plus radar files (`memory/YYYY-MM-DD.md`, `workspace/hotspot-radar/daily-brief/*.md`) into the **「📡 Muse 雷达与任务」** room, synced to phone Happy; sub-role routing `@小缪:handle` / `@muse:handle` connects straight to the 47822 multi-employee pool. On Windows, an independent **Muse Desktop** (「Muse 桌面端」) native borderless tab docks the official Meta Muse desktop app (`Muse.Root.exe`, excluding the 100×72 topmost floating orb by window class and style), while the existing **Muse4AI** and **Happy** tabs keep one-click switching and remain resident prewarmed in the background.
+- **95% Weekly Quota Hard Fuse (`services/muse-quota-guard/`)**: Desktop and the 47822 multi-employee pool share one fuse lock; it reads local state only (no extra requests) and blocks writes at 95% with a Chinese notice.
+- **Bidirectional Loop Protection (`hub/server.mjs`)**: Every dispatch carries `traceId` / `hopCount` / `visitedEngines`; when `hopCount` hits the cap or a target already appears in `visitedEngines`, the dispatch is refused with an explicit reason — cross-engine relay chains can never loop forever.
+- **`<270 KB` Native Windows Borderless Docking (`shell-win/`)**: Compiles in ~2s via built-in `csc.exe`, avoids cross-process `SetParent` and `WS_POPUP` swapchain breakage by combining `SetWindowRgn`, `GWLP_HWNDPARENT`, and `PerMonitorV2` DPI tracking across all 6 tabs; handles minimize and drag cleanly via `SetOwnerMinimized` and `RefreshGeometry` (zero orphaned floating windows) with Chrome / Electron anti-throttling flags built in.
 - **Zero-Token Mobile Sync (`hub/lib/happy-sync.mjs`)**: Connects directly to the local `happy-agent` pipe/socket, syncs rooms, messages, commander state, and compressed photo uploads purely over Artifact KV + SSE, uploads `assets/icon.png` as the Artifact cover logo, and supports opt-out via `AGENTHUB_HAPPY_SYNC=0`.
 - **Two-Layer Transparent Dispatch (`hub/server.mjs` + `hub/lib/cospan-watcher.mjs`)**: Exposes Streamable HTTP MCP at `http://127.0.0.1:47880/mcp` and zero-dep CLI `scripts/office-dispatch.mjs`; pairs proactive rules (`scripts/install-office-rules.mjs`) with a 3-second `cwd`-scoped passive mirror so external delegations stay visible without mixing projects.
 - **Resilient Gemini Web Bridge (`services/gemini-web-bridge/` + `extensions/`)**: Multi-profile WebSocket pool with automatic failover, serial FIFO + 5s cooldown, MV3 `chrome.alarms` keepalive, and updated Gemini DOM extractors.
@@ -220,10 +244,14 @@ Shared login profiles and history are preserved by default; delete data folders 
 
 ## Changelog & Roadmap
 
-- **🎉 v0.1.4 (Current · Zero-Token Mobile Control & Unified Chibi Visuals)**
-  - 📱 **Mobile & iPad Two-Way Command Room**: Syncs via Happy `Artifacts` with **0 extra LLM tokens** — browse/create/delete rooms, switch **👑 Commander** via a 5-column chibi bar, upload compressed photos (`+`), dispatch `@mentions`, and display the Office logo cover;
-  - 🎨 **Unified 5-Character Chibi Art & Desktop Stage**: Consistent 2-head-tall chibi art & circular avatars everywhere, plus a top-down **stage spotlight & hover dance** on the desktop empty-room screen;
-  - ⚡ **End-to-End Stability**: Fixed Chrome/Electron background sleep throttling, upgraded Gemini bridge to a multi-profile WebSocket failover pool, updated Gemini DOM selectors, and hardened Muse response parsing & multi-`@mention` routing.
+- **🎉 v0.1.6 (Current · Dual Native Desktop Collaboration & Unified Remote MCP Gateway)**
+  - 🖥️ **Dual native desktop as the default channel**: Gemini Desktop and Meta Muse Desktop collaborate natively, with the 8086 web bridge (`@网页gemini`) and the 47822 multi-employee pool (`@muse-ops`) as seamless fallbacks and specialist lanes;
+  - 🔐 **Unified remote MCP gateway (`:47881`)**: clean-room OAuth 2.1 (PKCE S256) + one-time PIN, Secret Shield outbound redaction, Tailscale Funnel support;
+  - 🖼️ **Gemini Desktop enhancements**: task mode, automatic `.png` / `.mp4` archiving into `pictures/gemini/`, the former 「Gemini 网页端」 tab renamed **Gemini Desktop** (「Gemini 桌面端」, status dot linked to both `Gemini.exe` and the web bridge), native borderless docking of `Gemini.exe` (excludes the 540×500 mini window, supports hiding the main window as fallback, `AGENTHUB_GEMINI_MODE=chrome` rollback);
+  - 📥 **Meta Muse Desktop enhancements**: `office_inbox` async inbox, auto-wake prewarm, `MuseWatcher` read-only SQLite mirror (「📡 Muse 雷达与任务」, synced live to phone Happy), `@小缪:handle` / `@muse:handle` multi-employee routing, 95% weekly quota hard fuse; an independent **Muse Desktop** (「Muse 桌面端」) native borderless tab on Windows docks the official Meta Muse desktop app (`Muse.Root.exe`, excluding the 100×72 topmost floating orb by window class and style), while existing **Muse4AI** and **Happy** tabs keep one-click switching and resident background prewarm;
+  - 🛡️ **Bidirectional loop protection**: `traceId` / `hopCount` / `visitedEngines` across the whole chain; **6 suites / 58 test cases** all green.
+- **v0.1.5**: Claude (`@claude` / `@cc`) joins as the 6th engine, Gemini web bridge (8085 / 8086) stability overhaul, `TranscriptWatcher` automatic multi-agent room mirroring, Paper Ink editorial theme and 3-state dispatch mode switcher.
+- **v0.1.4**: Mobile & iPad two-way Command Room (Happy `Artifacts`, zero extra tokens), unified chibi art for all five characters, end-to-end stability hardening.
 - **v0.1.3**: Dual-edition releases introducing the Electron 45 All-in-One app for macOS (Apple Silicon & Intel) and Windows with source-built localized Muse4AI & Happy Desktop, two-layer anti-bypass mirroring, and automated real-Mac smoke tests.
 - **v0.1.0 – v0.1.2**: `<270 KB` native Windows borderless shell, strict `@mention` Command Room, Muse 95% weekly quota circuit-breaker, reverse `/mcp` dispatch hub, and privacy gate.
 - **🚀 v0.2 (Planned)**
@@ -252,5 +280,6 @@ Scan the QR code with WeChat to join our community group for setup help, bug rep
 All source code in this repository is **MIT-licensed**, with zero bundled proprietary binaries or upstream `app.asar` files. Full attribution in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md):
 
 - **[cospan](https://github.com/keli-wen/cospan)** · **[GemBridge](https://github.com/mingzi206-gh/GemBridge)** · **[gemini-browser-mcp](https://github.com/Walkoud/gemini-browser-mcp)** · **[Happy](https://github.com/slopus/happy)** · **[Muse4AI](https://github.com/andrew-babo/muse4ai)** (all MIT)
+- **[gemini-local-master-hub](https://github.com/441777523/gemini-local-master-hub)** (`AGPL-3.0-only`) — optional external stdio subprocess tool engine that users install on demand into `services/local-tool-engine/`; this MIT repository ships and copies **no** AGPL source or binaries.
 - **[savanna0425/llm-pet](https://github.com/savanna0425/llm-pet)** & **[lokicorvus/crosspet](https://github.com/lokicorvus/crosspet)** — Desktop pet inspiration and community character sprites
 - **Community Character Artists & Non-Commercial Artwork Scope**: Thanks to Bilibili creators **ZipZipPipe**, **上善 / 上善无形** (DeepSeek whale-maid concept), and **CrossPet / llm-pet** contributors. Fan-art assets and derivative icons/banners/screenshots under `assets/mascots/`, `assets/icon.*`, `docs/images/` (excluding `wechat-group-qr.png`), and `docs/screenshots/` require attribution and are **non-commercial / CC BY-NC-SA 4.0** (see [assets/mascots/NOTICE-LLM-PET.md](./assets/mascots/NOTICE-LLM-PET.md) and [assets/mascots/LICENSE.md](./assets/mascots/LICENSE.md)).

@@ -29,6 +29,10 @@ namespace AgentHubShell
             {
                 return LaunchHappy(minimized);
             }
+            if (string.Equals(target, "muse", StringComparison.OrdinalIgnoreCase))
+            {
+                return LaunchMuseDesktop();
+            }
             if (string.Equals(target, "muse4ai", StringComparison.OrdinalIgnoreCase))
             {
                 return LaunchMuse4Ai(minimized);
@@ -49,6 +53,26 @@ namespace AgentHubShell
                 return new LaunchResult(false, "Happy.exe was not found in the per-user Programs folder.");
             }
             return StartProcess(executable, string.Empty, Path.GetDirectoryName(executable), "Launching Happy.", minimized);
+        }
+
+        private static LaunchResult LaunchMuseDesktop()
+        {
+            const string appUri = @"shell:AppsFolder\Facebook.Muse_8xx8rvfyw5nnt!App";
+            try
+            {
+                ProcessStartInfo startInfo = new ProcessStartInfo();
+                startInfo.FileName = "explorer.exe";
+                startInfo.Arguments = appUri;
+                startInfo.UseShellExecute = false;
+                startInfo.CreateNoWindow = true;
+                startInfo.WindowStyle = ProcessWindowStyle.Hidden;
+                Process.Start(startInfo);
+                return new LaunchResult(true, "Launching Meta Muse Desktop.");
+            }
+            catch (Exception exception)
+            {
+                return new LaunchResult(false, "Launch failed: " + exception.Message);
+            }
         }
 
         private static LaunchResult LaunchMuse4Ai(bool minimized)
@@ -93,8 +117,76 @@ namespace AgentHubShell
             return StartProcess(bestExecutable, string.Empty, Path.GetDirectoryName(bestExecutable), "Launching Muse4AI.", minimized);
         }
 
+        internal static bool IsGeminiChromeMode()
+        {
+            string mode = Environment.GetEnvironmentVariable("AGENTHUB_GEMINI_MODE");
+            return string.Equals(mode, "chrome", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string FindGeminiDesktopExecutable()
+        {
+            string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string geminiRoot = Path.Combine(localAppData, "Google", "Gemini");
+            string bestExecutable = null;
+            DateTime bestTimestamp = DateTime.MinValue;
+
+            if (Directory.Exists(geminiRoot))
+            {
+                string[] applicationDirectories = Directory.GetDirectories(geminiRoot, "app-*");
+                foreach (string applicationDirectory in applicationDirectories)
+                {
+                    string candidate = Path.Combine(applicationDirectory, "Gemini.exe");
+                    if (!File.Exists(candidate))
+                    {
+                        continue;
+                    }
+                    DateTime timestamp = Directory.GetLastWriteTimeUtc(applicationDirectory);
+                    if (bestExecutable == null || timestamp > bestTimestamp)
+                    {
+                        bestExecutable = candidate;
+                        bestTimestamp = timestamp;
+                    }
+                }
+            }
+
+            if (bestExecutable == null)
+            {
+                string directExecutable = Path.Combine(geminiRoot, "Gemini.exe");
+                if (File.Exists(directExecutable))
+                {
+                    bestExecutable = directExecutable;
+                }
+            }
+
+            return bestExecutable;
+        }
+
+        private static LaunchResult LaunchGeminiDesktop(string executable, bool minimized)
+        {
+            string arguments = "--force-renderer-accessibility";
+            if (minimized)
+            {
+                arguments += " --hide";
+            }
+            return StartProcess(
+                executable,
+                arguments,
+                Path.GetDirectoryName(executable),
+                "Launching the Gemini desktop app.",
+                minimized);
+        }
+
         private static LaunchResult LaunchGemini(string repoRoot, bool minimized)
         {
+            if (!IsGeminiChromeMode())
+            {
+                string desktopExecutable = FindGeminiDesktopExecutable();
+                if (desktopExecutable != null)
+                {
+                    return LaunchGeminiDesktop(desktopExecutable, minimized);
+                }
+            }
+
             string chromeExecutable = FindChromeExecutable();
             if (chromeExecutable == null)
             {

@@ -34,8 +34,9 @@ import {
 const TABS = {
   command: { eyebrow: "按 @ 精准路由 · 零广播消耗", title: "总指挥室", dock: false },
   happy: { eyebrow: "原生窗口贴合 · 本机编码助手", title: "Happy", dock: true },
+  muse: { eyebrow: "官方 Meta Muse · 原生窗口贴合", title: "Muse 桌面端", dock: true },
   muse4ai: { eyebrow: "原生窗口贴合 · 95% 额度守卫", title: "Muse4AI", dock: true },
-  gemini: { eyebrow: "复用本机 Chrome 登录态与扩展", title: "Gemini 网页端", dock: true },
+  gemini: { eyebrow: "原生窗口贴合 · 任务模式与自动落盘", title: "Gemini 桌面端", dock: true },
   plugins: { eyebrow: "本地桥接、补丁与热配置中心", title: "插件与部署库", dock: false }
 };
 
@@ -52,12 +53,13 @@ const UI_I18N = {
     brandSub: "AgentHub Mesh",
     brandMini: "牛马办",
     launchAll: "一键全启动",
-    launchAllToast: "正在后台静默拉起 Happy / Muse4AI / Gemini（无多余任务栏窗口）…",
+    launchAllToast: "正在后台静默拉起 Happy / Muse / Muse4AI / Gemini（无多余任务栏窗口）…",
     tabs: {
       command: { label: "总指挥室", short: "指挥", title: "总指挥室", eyebrow: "按 @ 精准路由 · 零广播消耗" },
       happy: { label: "Happy", short: "Happy", title: "Happy", eyebrow: "原生窗口贴合 · 本机编码助手" },
+      muse: { label: "Muse 桌面端", short: "Meta", title: "Muse 桌面端", eyebrow: "官方 Meta Muse · 原生窗口贴合" },
       muse4ai: { label: "Muse4AI", short: "Muse", title: "Muse4AI", eyebrow: "原生窗口贴合 · 95% 额度守卫" },
-      gemini: { label: "Gemini 网页端", short: "Gemini", title: "Gemini 网页端", eyebrow: "复用本机 Chrome 登录态与扩展" },
+      gemini: { label: "Gemini 桌面端", short: "Gemini", title: "Gemini 桌面端", eyebrow: "原生窗口贴合 · 任务模式与自动落盘" },
       plugins: { label: "插件与部署库", short: "插件", title: "插件与部署库", eyebrow: "本地桥接、补丁与热配置中心" }
     },
     railPinned: "常驻侧栏",
@@ -92,8 +94,9 @@ const UI_I18N = {
     dockPatch: "重打汉化",
     dockSubtitles: {
       happy: { legacy: "本机编码助手", electron: "内置模块 · 本机编码助手" },
+      muse: { legacy: "官方 Meta Muse · 原生窗口贴合", electron: "官方 Meta Muse · 桌面端贴合" },
       muse4ai: { legacy: "95% 额度守卫", electron: "内置模块 · 95% 额度守卫" },
-      gemini: { legacy: "复用本机 Chrome 登录态与扩展", electron: "内置浏览器 · 网页直连桥接" }
+      gemini: { legacy: "原生窗口贴合 · 任务模式与自动落盘（可设 AGENTHUB_GEMINI_MODE=chrome 回退）", electron: "内置浏览器 · 网页直连桥接" }
     },
     dockBuiltIn: {
       running: "内置运行中",
@@ -111,12 +114,13 @@ const UI_I18N = {
     brandSub: "AgentHub Mesh",
     brandMini: "Office",
     launchAll: "Launch All",
-    launchAllToast: "Silently warming Happy / Muse4AI / Gemini without extra taskbar popups…",
+    launchAllToast: "Silently warming Happy / Muse / Muse4AI / Gemini without extra taskbar popups…",
     tabs: {
       command: { label: "Command Room", short: "Room", title: "Command Room", eyebrow: "Strict @mention routing · zero broadcast waste" },
       happy: { label: "Happy", short: "Happy", title: "Happy Desktop", eyebrow: "Native docked window · local coding harness" },
+      muse: { label: "Muse Desktop", short: "Meta", title: "Muse Desktop", eyebrow: "Official Meta Muse · native docked window" },
       muse4ai: { label: "Muse4AI", short: "Muse", title: "Muse4AI", eyebrow: "Native docked window · 95% weekly quota guard" },
-      gemini: { label: "Gemini Web", short: "Gemini", title: "Gemini Web", eyebrow: "Reuses your active Chrome login & extensions" },
+      gemini: { label: "Gemini Desktop", short: "Gemini", title: "Gemini Desktop", eyebrow: "Native docked window · task mode & auto-save" },
       plugins: { label: "Plugins & Deploy", short: "Hub", title: "Plugins & Deploy Hub", eyebrow: "Bridges, guards, patches & live config" }
     },
     railPinned: "Pinned Rail",
@@ -151,9 +155,10 @@ const UI_I18N = {
     dockPatch: "Apply ZH Patch",
     dockSubtitles: {
       happy: { legacy: "Local coding harness", electron: "Built-in Module · Local Coding Harness" },
+      muse: { legacy: "Official Meta Muse · native docked window", electron: "Official Meta Muse · Desktop Dock" },
       muse4ai: { legacy: "95% quota guard", electron: "Built-in Module · 95% Quota Guard" },
       gemini: {
-        legacy: "Reuses your active Chrome login & extensions",
+        legacy: "Native docked window · task mode & auto-save (AGENTHUB_GEMINI_MODE=chrome to roll back)",
         electron: "Built-in Browser · Direct Web Bridge"
       }
     },
@@ -537,11 +542,13 @@ function scheduleViewportSync() {
 const ELECTRON_EYEBROWS = {
   zh: {
     happy: "内置模块 · 本机编码助手",
+    muse: "官方 Meta Muse · 桌面端贴合",
     muse4ai: "内置模块 · 95% 额度守卫",
     gemini: "内置浏览器 · 网页直连桥接"
   },
   en: {
     happy: "Built-in Module · Local Coding Harness",
+    muse: "Official Meta Muse · Desktop Dock",
     muse4ai: "Built-in Module · 95% Quota Guard",
     gemini: "Built-in Browser · Direct Web Bridge"
   }
@@ -820,6 +827,14 @@ function connectSse() {
       const data = JSON.parse(event.data);
       if (data?.type === "agent_state") {
         applyAgentSnapshot(data);
+        const ag = data.agent || data;
+        if (ag?.id === "gemini_web" && (ag?.state === "thinking" || ag?.state === "working")) {
+          try {
+            window.chrome?.webview?.postMessage({ type: "wakeGemini" });
+          } catch {
+            // ignore outside WebView2 host
+          }
+        }
       } else if (data?.type === "room_list") {
         void refreshRooms(state.activeRoomId);
         if (data.action === "created" && data.source && data.source !== "ui" && data.room?.name) {

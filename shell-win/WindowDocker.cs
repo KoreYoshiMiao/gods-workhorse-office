@@ -120,6 +120,9 @@ namespace AgentHubShell
         private const int GWLP_HWNDPARENT = -8;
 
         private const long WS_VISIBLE = 0x10000000L;
+        private const long WS_CAPTION = 0x00C00000L;
+        private const long WS_THICKFRAME = 0x00040000L;
+        private const long WS_EX_TOPMOST = 0x00000008L;
         private const long WS_EX_TOOLWINDOW = 0x00000080L;
         private const long WS_EX_APPWINDOW = 0x00040000L;
 
@@ -152,6 +155,10 @@ namespace AgentHubShell
         private const uint EVENT_OBJECT_SHOW = 0x8002;
         private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
         private const int OBJID_WINDOW = 0;
+        private const int GEMINI_MAIN_WINDOW_MIN_WIDTH = 700;
+        private const int GEMINI_MAIN_WINDOW_MIN_HEIGHT = 500;
+        private const int MUSE_MAIN_WINDOW_MIN_WIDTH = 300;
+        private const int MUSE_MAIN_WINDOW_MIN_HEIGHT = 200;
 
         private readonly IntPtr _ownerHandle;
         private readonly string _repoRoot;
@@ -167,6 +174,7 @@ namespace AgentHubShell
         private string _activeTab = "command";
         private bool _suspended;
         private bool _modalHidden;
+        private bool _ownerMinimized;
         private bool _disposed;
         private string _lastStatusKey = string.Empty;
         private HashSet<uint> _geminiProfilePids = new HashSet<uint>();
@@ -207,6 +215,7 @@ namespace AgentHubShell
         {
             return string.Equals(tab, "command", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(tab, "happy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tab, "muse", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(tab, "muse4ai", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(tab, "gemini", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(tab, "plugins", StringComparison.OrdinalIgnoreCase);
@@ -215,6 +224,7 @@ namespace AgentHubShell
         public static bool IsExternalTab(string tab)
         {
             return string.Equals(tab, "happy", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(tab, "muse", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(tab, "muse4ai", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(tab, "gemini", StringComparison.OrdinalIgnoreCase);
         }
@@ -297,9 +307,67 @@ namespace AgentHubShell
             }
         }
 
+        public void SetOwnerMinimized(bool minimized)
+        {
+            if (_disposed || _ownerMinimized == minimized)
+            {
+                return;
+            }
+            _ownerMinimized = minimized;
+            if (minimized)
+            {
+                foreach (DockState st in _states.Values)
+                {
+                    if (!st.Detached && st.Applied && st.Handle != IntPtr.Zero && IsWindow(st.Handle))
+                    {
+                        ShowWindow(st.Handle, SW_HIDE);
+                        st.Visible = false;
+                    }
+                }
+                return;
+            }
+            foreach (DockState st in _states.Values)
+            {
+                if (st.Detached || !st.Applied || st.Handle == IntPtr.Zero || !IsWindow(st.Handle))
+                {
+                    continue;
+                }
+                if (string.Equals(st.Tab, _activeTab, StringComparison.OrdinalIgnoreCase) && !_modalHidden)
+                {
+                    ShowDocked(st);
+                    SyncState(st, true);
+                    ForceChromiumRepaint(st.Handle);
+                }
+                else if (ShouldParkBehindOwner(st.Tab))
+                {
+                    ParkGeminiBehindOwner(st);
+                }
+            }
+        }
+
         public void RefreshGeometry()
         {
-            if (_disposed || _suspended || _modalHidden || !IsExternalTab(_activeTab))
+            if (_disposed || _suspended)
+            {
+                return;
+            }
+            if (!_ownerMinimized && !IsIconic(_ownerHandle))
+            {
+                foreach (DockState parked in _states.Values)
+                {
+                    if (!parked.Detached
+                        && parked.Applied
+                        && parked.Handle != IntPtr.Zero
+                        && IsWindow(parked.Handle)
+                        && !string.Equals(parked.Tab, _activeTab, StringComparison.OrdinalIgnoreCase)
+                        && ShouldParkBehindOwner(parked.Tab))
+                    {
+                        ParkGeminiBehindOwner(parked);
+                    }
+                }
+            }
+
+            if (_modalHidden || !IsExternalTab(_activeTab))
             {
                 return;
             }
@@ -309,10 +377,17 @@ namespace AgentHubShell
             {
                 return;
             }
-            if (!state.Detached && state.Applied && state.Visible && IsWindow(state.Handle))
+            if (state.Detached || !state.Applied || !state.Visible || !IsWindow(state.Handle))
             {
-                SyncState(state);
+                return;
             }
+            if (_ownerMinimized || IsIconic(_ownerHandle))
+            {
+                ShowWindow(state.Handle, SW_HIDE);
+                state.Visible = false;
+                return;
+            }
+            SyncState(state);
         }
 
         public void SwitchTab(string tab, Viewport viewport, bool forceReattach)
@@ -627,7 +702,14 @@ namespace AgentHubShell
                     && st.Handle == hwnd
                     && (_modalHidden || !string.Equals(st.Tab, _activeTab, StringComparison.OrdinalIgnoreCase)))
                 {
-                    HideDocked(st);
+                    if (ShouldParkBehindOwner(st.Tab))
+                    {
+                        ParkGeminiBehindOwner(st);
+                    }
+                    else
+                    {
+                        HideDocked(st);
+                    }
                     return;
                 }
             }
@@ -648,9 +730,19 @@ namespace AgentHubShell
                 }
                 bool shouldBeHidden = _modalHidden
                     || !string.Equals(st.Tab, _activeTab, StringComparison.OrdinalIgnoreCase);
-                if (shouldBeHidden && IsWindowVisible(st.Handle))
+                if (shouldBeHidden)
                 {
-                    HideDocked(st);
+                    if (ShouldParkBehindOwner(st.Tab))
+                    {
+                        if (st.Visible)
+                        {
+                            ParkGeminiBehindOwner(st);
+                        }
+                    }
+                    else if (IsWindowVisible(st.Handle))
+                    {
+                        HideDocked(st);
+                    }
                 }
             }
         }
@@ -754,8 +846,13 @@ namespace AgentHubShell
             {
                 return;
             }
-            if (!string.Equals(state.Tab, "muse4ai", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(state.Tab, "happy", StringComparison.OrdinalIgnoreCase))
+            bool wakeAllowed = string.Equals(state.Tab, "muse4ai", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(state.Tab, "happy", StringComparison.OrdinalIgnoreCase);
+            if (!wakeAllowed && IsGeminiTab(state.Tab))
+            {
+                wakeAllowed = IsProcessNameForWindow(state.Handle, "Gemini");
+            }
+            if (!wakeAllowed)
             {
                 return;
             }
@@ -772,6 +869,37 @@ namespace AgentHubShell
             // Electron tray apps that called win.hide() keep Chrome_RenderWidgetHostHWND hidden
             // until the app receives a second-instance wake and calls mainWindow.show().
             AppLauncher.Launch(state.Tab, _repoRoot, false);
+        }
+
+        private static bool IsProcessNameForWindow(IntPtr hwnd, string processName)
+        {
+            if (hwnd == IntPtr.Zero || string.IsNullOrEmpty(processName))
+            {
+                return false;
+            }
+            uint processId;
+            GetWindowThreadProcessId(hwnd, out processId);
+            if (processId == 0)
+            {
+                return false;
+            }
+            Process process = null;
+            try
+            {
+                process = Process.GetProcessById(unchecked((int)processId));
+                return string.Equals(process.ProcessName, processName, StringComparison.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (process != null)
+                {
+                    process.Dispose();
+                }
+            }
         }
 
         private static bool HasHiddenRenderWidgetChild(IntPtr parentHwnd)
@@ -893,9 +1021,12 @@ namespace AgentHubShell
 
             long exStyle = GetWindowLongPtr(state.Handle, GWL_EXSTYLE).ToInt64();
             IntPtr owner = GetWindowLongPtr(state.Handle, GWLP_HWNDPARENT);
+            bool ownerMismatch = ShouldParkBehindOwner(state.Tab) && !showAfter
+                ? false
+                : owner != _ownerHandle;
             bool drift = (exStyle & WS_EX_TOOLWINDOW) == 0
                 || (exStyle & WS_EX_APPWINDOW) != 0
-                || owner != _ownerHandle;
+                || ownerMismatch;
             if (drift)
             {
                 ApplyDockStyle(state, showAfter);
@@ -906,11 +1037,105 @@ namespace AgentHubShell
             }
         }
 
+        private static bool IsGeminiTab(string tab)
+        {
+            return string.Equals(tab, "gemini", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsMuseDesktopTab(string tab)
+        {
+            return string.Equals(tab, "muse", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool ShouldParkBehindOwner(string tab)
+        {
+            return IsGeminiTab(tab) || IsMuseDesktopTab(tab);
+        }
+
+        private void ParkGeminiBehindOwner(DockState state)
+        {
+            if (state == null || state.Handle == IntPtr.Zero || !IsWindow(state.Handle))
+            {
+                if (state != null) state.Visible = false;
+                return;
+            }
+            if (_ownerMinimized || IsIconic(_ownerHandle))
+            {
+                ShowWindow(state.Handle, SW_HIDE);
+                state.Visible = false;
+                return;
+            }
+            // Keep WS_VISIBLE on so Chrome does not hard-freeze the renderer / rAF
+            // when the user switches back to Command Room. Clear owner z-lock and
+            // tuck the window strictly behind the main Office window.
+            SetWindowLongPtr(state.Handle, GWLP_HWNDPARENT, IntPtr.Zero);
+            RECT ownerRect;
+            int x = 0;
+            int y = 0;
+            int width = 1040;
+            int height = 720;
+            if (GetWindowRect(_ownerHandle, out ownerRect))
+            {
+                int ow = Math.Max(320, ownerRect.Right - ownerRect.Left);
+                int oh = Math.Max(240, ownerRect.Bottom - ownerRect.Top);
+                int inset = 12;
+                x = ownerRect.Left + inset;
+                y = ownerRect.Top + inset;
+                width = Math.Max(320, ow - inset * 2);
+                height = Math.Max(240, oh - inset * 2);
+            }
+            RestoreIfIconicOrZoomed(state.Handle, false);
+            SetWindowPos(
+                state.Handle,
+                _ownerHandle,
+                x,
+                y,
+                width,
+                height,
+                SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+            state.Visible = false;
+        }
+
+        public void PulseWakeGemini()
+        {
+            if (_ownerMinimized || IsIconic(_ownerHandle))
+            {
+                return;
+            }
+            DockState state;
+            if (!_states.TryGetValue("gemini", out state))
+            {
+                return;
+            }
+            if (state.Detached || !state.Applied || state.Handle == IntPtr.Zero || !IsWindow(state.Handle))
+            {
+                return;
+            }
+            if (!state.Visible)
+            {
+                ParkGeminiBehindOwner(state);
+            }
+            ForceChromiumRepaint(state.Handle);
+        }
+
         private void ShowDocked(DockState state)
         {
+            if (_ownerMinimized || IsIconic(_ownerHandle))
+            {
+                if (state.Handle != IntPtr.Zero && IsWindow(state.Handle))
+                {
+                    ShowWindow(state.Handle, SW_HIDE);
+                }
+                state.Visible = false;
+                return;
+            }
             if (state.Handle == IntPtr.Zero || !IsWindow(state.Handle))
             {
                 return;
+            }
+            if (ShouldParkBehindOwner(state.Tab))
+            {
+                SetWindowLongPtr(state.Handle, GWLP_HWNDPARENT, _ownerHandle);
             }
             RestoreIfIconicOrZoomed(state.Handle, false);
             ShowWindow(state.Handle, SW_SHOWNOACTIVATE);
@@ -920,6 +1145,11 @@ namespace AgentHubShell
 
         private void HideDocked(DockState state)
         {
+            if (ShouldParkBehindOwner(state.Tab))
+            {
+                ParkGeminiBehindOwner(state);
+                return;
+            }
             if (state.Handle != IntPtr.Zero && IsWindow(state.Handle))
             {
                 ShowWindow(state.Handle, SW_HIDE);
@@ -1331,6 +1561,11 @@ namespace AgentHubShell
                 IntPtr named = FindWindowForPids(pids, "Happy", true, false);
                 return named != IntPtr.Zero ? named : FindWindowForPids(pids, null, true, false);
             }
+            if (string.Equals(tab, "muse", StringComparison.OrdinalIgnoreCase))
+            {
+                HashSet<uint> musePids = GetProcessIds(new string[] { "Muse.Root" });
+                return FindMuseDesktopWindow(musePids);
+            }
             if (string.Equals(tab, "muse4ai", StringComparison.OrdinalIgnoreCase))
             {
                 HashSet<uint> pids = GetProcessIds(new string[] { "Muse4AI" });
@@ -1339,6 +1574,19 @@ namespace AgentHubShell
             }
             if (string.Equals(tab, "gemini", StringComparison.OrdinalIgnoreCase))
             {
+                if (!AppLauncher.IsGeminiChromeMode())
+                {
+                    HashSet<uint> geminiPids = GetProcessIds(new string[] { "Gemini" });
+                    if (geminiPids.Count > 0)
+                    {
+                        IntPtr desktopWindow = FindGeminiDesktopWindow(geminiPids);
+                        if (desktopWindow != IntPtr.Zero)
+                        {
+                            return desktopWindow;
+                        }
+                    }
+                }
+
                 HashSet<uint> chromePids = GetProcessIds(new string[] { "chrome", "chromium" });
                 if (chromePids.Count == 0)
                 {
@@ -1473,6 +1721,239 @@ namespace AgentHubShell
             {
             }
             return result;
+        }
+
+        private IntPtr FindGeminiDesktopWindow(HashSet<uint> processIds)
+        {
+            if (processIds == null || processIds.Count == 0)
+            {
+                return IntPtr.Zero;
+            }
+
+            IntPtr bestVisibleLarge = IntPtr.Zero;
+            long bestVisibleLargeArea = -1;
+            IntPtr bestVisibleSmall = IntPtr.Zero;
+            long bestVisibleSmallArea = -1;
+            IntPtr bestHiddenLarge = IntPtr.Zero;
+            long bestHiddenLargeArea = -1;
+            IntPtr bestHiddenSmall = IntPtr.Zero;
+            long bestHiddenSmallArea = -1;
+
+            EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+            {
+                if (hwnd == _ownerHandle)
+                {
+                    return true;
+                }
+
+                uint processId;
+                GetWindowThreadProcessId(hwnd, out processId);
+                if (!processIds.Contains(processId))
+                {
+                    return true;
+                }
+
+                bool visible = IsWindowVisible(hwnd);
+                bool iconic = IsIconic(hwnd);
+
+                StringBuilder cls = new StringBuilder(128);
+                GetClassName(hwnd, cls, cls.Capacity);
+                if (!string.Equals(cls.ToString(), "Chrome_WidgetWin_1", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                int titleLength = GetWindowTextLength(hwnd);
+                if (titleLength <= 0)
+                {
+                    return true;
+                }
+                StringBuilder title = new StringBuilder(titleLength + 1);
+                GetWindowText(hwnd, title, title.Capacity);
+                string titleText = title.ToString().Trim();
+                // The Gemini desktop app shows a second 540x500 mini window titled
+                // "Google Gemini"; only the main window's title is exactly "Gemini".
+                if (!string.Equals(titleText, "Gemini", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                long area = 1;
+                bool isLarge = false;
+                if (!iconic)
+                {
+                    RECT windowRect;
+                    if (!GetWindowRect(hwnd, out windowRect))
+                    {
+                        return true;
+                    }
+                    int width = windowRect.Right - windowRect.Left;
+                    int height = windowRect.Bottom - windowRect.Top;
+                    if (width < 120 || height < 80)
+                    {
+                        return true;
+                    }
+                    area = (long)width * height;
+                    isLarge = width >= GEMINI_MAIN_WINDOW_MIN_WIDTH && height >= GEMINI_MAIN_WINDOW_MIN_HEIGHT;
+                }
+
+                if (visible && !iconic)
+                {
+                    if (isLarge)
+                    {
+                        if (area > bestVisibleLargeArea)
+                        {
+                            bestVisibleLargeArea = area;
+                            bestVisibleLarge = hwnd;
+                        }
+                    }
+                    else if (area > bestVisibleSmallArea)
+                    {
+                        bestVisibleSmallArea = area;
+                        bestVisibleSmall = hwnd;
+                    }
+                }
+                else if (isLarge)
+                {
+                    if (area > bestHiddenLargeArea)
+                    {
+                        bestHiddenLargeArea = area;
+                        bestHiddenLarge = hwnd;
+                    }
+                }
+                else if (area > bestHiddenSmallArea)
+                {
+                    bestHiddenSmallArea = area;
+                    bestHiddenSmall = hwnd;
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            if (bestVisibleLarge != IntPtr.Zero) return bestVisibleLarge;
+            if (bestVisibleSmall != IntPtr.Zero) return bestVisibleSmall;
+            if (bestHiddenLarge != IntPtr.Zero) return bestHiddenLarge;
+            return bestHiddenSmall;
+        }
+
+        private IntPtr FindMuseDesktopWindow(HashSet<uint> processIds)
+        {
+            if (processIds == null || processIds.Count == 0)
+            {
+                return IntPtr.Zero;
+            }
+
+            IntPtr bestVisibleLarge = IntPtr.Zero;
+            long bestVisibleLargeArea = -1;
+            IntPtr bestVisibleSmall = IntPtr.Zero;
+            long bestVisibleSmallArea = -1;
+            IntPtr bestHiddenLarge = IntPtr.Zero;
+            long bestHiddenLargeArea = -1;
+            IntPtr bestHiddenSmall = IntPtr.Zero;
+            long bestHiddenSmallArea = -1;
+
+            EnumWindows(delegate(IntPtr hwnd, IntPtr lParam)
+            {
+                if (hwnd == _ownerHandle)
+                {
+                    return true;
+                }
+
+                uint processId;
+                GetWindowThreadProcessId(hwnd, out processId);
+                if (!processIds.Contains(processId))
+                {
+                    return true;
+                }
+
+                StringBuilder cls = new StringBuilder(128);
+                GetClassName(hwnd, cls, cls.Capacity);
+                if (!string.Equals(cls.ToString(), "WinUIDesktopWin32WindowClass", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                int titleLength = GetWindowTextLength(hwnd);
+                if (titleLength <= 0)
+                {
+                    return true;
+                }
+                StringBuilder title = new StringBuilder(titleLength + 1);
+                GetWindowText(hwnd, title, title.Capacity);
+                if (!string.Equals(title.ToString().Trim(), "Muse", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                // Exclude the 100x72 topmost floating orb without filtering WS_EX_TOOLWINDOW
+                // (ApplyDockStyle sets WS_EX_TOOLWINDOW once the main window is docked).
+                long style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+                if ((style & (WS_CAPTION | WS_THICKFRAME)) == 0)
+                {
+                    return true;
+                }
+                long exStyle = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
+                if ((exStyle & WS_EX_TOPMOST) != 0)
+                {
+                    return true;
+                }
+
+                bool visible = IsWindowVisible(hwnd);
+                bool iconic = IsIconic(hwnd);
+                long area = 1;
+                bool isLarge = false;
+                if (!iconic)
+                {
+                    RECT windowRect;
+                    if (!GetWindowRect(hwnd, out windowRect))
+                    {
+                        return true;
+                    }
+                    int width = windowRect.Right - windowRect.Left;
+                    int height = windowRect.Bottom - windowRect.Top;
+                    if (width < MUSE_MAIN_WINDOW_MIN_WIDTH || height < MUSE_MAIN_WINDOW_MIN_HEIGHT)
+                    {
+                        return true;
+                    }
+                    area = (long)width * height;
+                    isLarge = width >= 600 && height >= 400;
+                }
+
+                if (visible && !iconic)
+                {
+                    if (isLarge)
+                    {
+                        if (area > bestVisibleLargeArea)
+                        {
+                            bestVisibleLargeArea = area;
+                            bestVisibleLarge = hwnd;
+                        }
+                    }
+                    else if (area > bestVisibleSmallArea)
+                    {
+                        bestVisibleSmallArea = area;
+                        bestVisibleSmall = hwnd;
+                    }
+                }
+                else if (isLarge)
+                {
+                    if (area > bestHiddenLargeArea)
+                    {
+                        bestHiddenLargeArea = area;
+                        bestHiddenLarge = hwnd;
+                    }
+                }
+                else if (area > bestHiddenSmallArea)
+                {
+                    bestHiddenSmallArea = area;
+                    bestHiddenSmall = hwnd;
+                }
+                return true;
+            }, IntPtr.Zero);
+
+            if (bestVisibleLarge != IntPtr.Zero) return bestVisibleLarge;
+            if (bestVisibleSmall != IntPtr.Zero) return bestVisibleSmall;
+            if (bestHiddenLarge != IntPtr.Zero) return bestHiddenLarge;
+            return bestHiddenSmall;
         }
 
         private IntPtr FindWindowForPids(

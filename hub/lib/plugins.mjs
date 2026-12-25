@@ -185,6 +185,12 @@ function detectProcessSet(names) {
     muse4ai: list.some(
       (name) => name === "muse4ai.exe" || name.includes("muse4ai") || name === "muse4ai"
     ),
+    museDesktop: list.some(
+      (name) => name === "muse.root.exe" || name === "muse.root"
+    ),
+    geminiDesktop: list.some(
+      (name) => name === "gemini.exe" || name === "gemini" || name === "gemini.app"
+    ),
     chrome: list.some(
       (name) =>
         name === "chrome.exe" ||
@@ -453,11 +459,15 @@ function sanitizeMatch(kind, match) {
 }
 
 export class PluginService {
-  constructor({ repoRoot, servicesRoot, extensionsRoot, hubPort }) {
+  constructor({ repoRoot, servicesRoot, extensionsRoot, hubPort, onLocalToolEngineUpgraded = null }) {
     this.repoRoot = repoRoot;
     this.servicesRoot = servicesRoot;
     this.extensionsRoot = extensionsRoot;
     this.hubPort = hubPort;
+    // Optional callback invoked after `gemini-local-master-hub` is upgraded to
+    // hot-restart the managed tool engine (provided by hub/server.mjs).
+    this.onLocalToolEngineUpgraded =
+      typeof onLocalToolEngineUpgraded === "function" ? onLocalToolEngineUpgraded : null;
     this.cospanInfo = locateCospan();
     this.cospanCache = null;
     this.portCache = new Map();
@@ -1809,7 +1819,144 @@ export class PluginService {
       path.join(this.extensionsRoot, "gemini-browser-mcp-enhanced", "manifest.json")
     );
     if (extManifest?.version) versions["gemini-extension"] = extManifest.version;
+    // 6. Managed local tool engine (gemini-local-master-hub) version
+    try {
+      const enginePkg = readJsonFile(
+        this.localToolEnginePackagePath()
+      );
+      if (enginePkg?.version) versions["gemini-local-master-hub"] = enginePkg.version;
+    } catch {
+      // ignore
+    }
     return versions;
+  }
+
+  /** Path to the installed gemini-local-master-hub package.json. */
+  localToolEnginePackagePath() {
+    return path.join(
+      this.repoRoot,
+      "services",
+      "local-tool-engine",
+      "node_modules",
+      "gemini-local-master-hub",
+      "package.json"
+    );
+  }
+
+  /** Path to the managed tool engine's MCP entry (server.mjs). */
+  localToolEngineEntryPath() {
+    return path.join(
+      this.repoRoot,
+      "services",
+      "local-tool-engine",
+      "node_modules",
+      "gemini-local-master-hub",
+      "server.mjs"
+    );
+  }
+
+  /**
+   * Lightweight stdio smoke check of the managed tool engine:
+   * spawn `node <entry> --stdio`, send `initialize` + `tools/list`, verify a
+   * valid JSON-RPC response with tools. Never throws; returns { ok, toolCount, error }.
+   */
+  async smokeCheckLocalToolEngine({ timeoutMs = 20_000 } = {}) {
+    const entry = this.localToolEngineEntryPath();
+    if (!fileExists(entry)) {
+      return { ok: false, toolCount: 0, error: "entry not found: services/local-tool-engine/node_modules/gemini-local-master-hub/server.mjs" };
+    }
+    return await new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn(process.execPath, [entry, "--stdio"], {
+          cwd: path.dirname(path.dirname(entry)),
+          stdio: ["pipe", "pipe", "pipe"],
+          windowsHide: true,
+          env: { ...process.env, GEMINI_HUB_DATA_DIR: path.join(os.homedir(), ".agenthub-mesh", "tool-engine-data") },
+        });
+      } catch (err) {
+        resolve({ ok: false, toolCount: 0, error: err?.message || String(err) });
+        return;
+      }
+      let settled = false;
+      let buffer = "";
+      let toolCount = 0;
+      let stderrTail = "";
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { child.stdin?.end?.(); } catch { /* ignore */ }
+        try { child.kill(); } catch { /* ignore */ }
+        resolve(value);
+      };
+      const timer = setTimeout(() => {
+        finish({ ok: false, toolCount, error: `smoke check timed out after ${timeoutMs}ms` });
+      }, Math.max(1000, timeoutMs));
+      timer.unref?.();
+      child.on("error", (err) => finish({ ok: false, toolCount, error: err?.message || String(err) }));
+      child.stderr?.on("data", (chunk) => { stderrTail = (stderrTail + String(chunk)).slice(-600); });
+      child.stdout?.setEncoding?.("utf8");
+      child.stdout?.on("data", (chunk) => {
+        buffer += chunk;
+        let idx;
+        while ((idx = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (!line) continue;
+          let msg;
+          try { msg = JSON.parse(line); } catch { continue; }
+          if (msg?.id === 1 && msg.result) {
+            // got initialize result -> ask for tools/list
+            try {
+              child.stdin.write(
+                JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n"
+              );
+            } catch (err) {
+              finish({ ok: false, toolCount, error: err?.message || String(err) });
+            }
+          } else if (msg?.id === 2) {
+            if (msg.error) {
+              finish({ ok: false, toolCount, error: `tools/list error: ${msg.error.message || JSON.stringify(msg.error)}` });
+              return;
+            }
+            const tools = Array.isArray(msg?.result?.tools) ? msg.result.tools : [];
+            toolCount = tools.length;
+            finish({ ok: tools.length > 0, toolCount, error: tools.length > 0 ? null : "tools/list returned no tools" });
+            return;
+          } else if (msg?.id === 1 && msg.error) {
+            finish({ ok: false, toolCount, error: `initialize error: ${msg.error.message || JSON.stringify(msg.error)}` });
+            return;
+          }
+        }
+      });
+      try {
+        child.stdin.write(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: {
+              protocolVersion: "2025-06-18",
+              capabilities: {},
+              clientInfo: { name: "agenthub-mesh-plugin-service", version: "0.1.0" },
+            },
+          }) + "\n"
+        );
+      } catch (err) {
+        finish({ ok: false, toolCount, error: err?.message || String(err) });
+        return;
+      }
+      child.once("exit", (code) => {
+        if (!settled) {
+          finish({
+            ok: false,
+            toolCount,
+            error: `engine exited early (code=${code})${stderrTail ? `: ${stderrTail.slice(-300)}` : ""}`,
+          });
+        }
+      });
+    });
   }
 
   async checkUpstreamPluginUpdates({ force = false } = {}) {
@@ -1823,6 +1970,12 @@ export class PluginService {
       { id: "muse4ai", repo: "andrew-babo/muse4ai", canAutoUpgrade: false },
       { id: "happy-desktop", repo: "slopus/happy", canAutoUpgrade: false },
       { id: "gemini-extension", repo: "Walkoud/gemini-browser-mcp", canAutoUpgrade: false },
+      {
+        id: "gemini-local-master-hub",
+        repo: "441777523/gemini-local-master-hub",
+        npmPackage: "gemini-local-master-hub",
+        canAutoUpgrade: true,
+      },
     ];
 
     const localVersions = await this.detectLocalPluginVersions();
@@ -1836,9 +1989,30 @@ export class PluginService {
       return 0;
     };
 
-    const fetchLatest = async ({ id, repo, canAutoUpgrade }) => {
+    const fetchLatest = async ({ id, repo, canAutoUpgrade, npmPackage }) => {
       const localVersion = localVersions[id] || null;
       const fallbackUrl = `https://github.com/${repo}/releases`;
+      // 双源巡检：GitHub Releases 失败时，带 npmPackage 的目标回退到 npm registry。
+      const fetchNpmLatest = async () => {
+        if (!npmPackage) return null;
+        try {
+          const npmRes = await probeHttpJson(
+            `https://registry.npmjs.org/${encodeURIComponent(npmPackage)}/latest`,
+            7000,
+            { "User-Agent": "gods-workhorse-office/0.1.2" }
+          );
+          if (npmRes.ok && npmRes.data?.version) {
+            return {
+              latestVersion: normVer(npmRes.data.version),
+              source: "npm",
+              releaseUrl: `https://www.npmjs.com/package/${npmPackage}`,
+            };
+          }
+        } catch {
+          // ignore and fall through to not-ok
+        }
+        return null;
+      };
       try {
         const res = await probeHttpJson(
           `https://api.github.com/repos/${repo}/releases/latest`,
@@ -1859,6 +2033,7 @@ export class PluginService {
               releaseUrl: res.data.html_url || fallbackUrl,
               publishedAt: res.data.published_at || null,
               canAutoUpgrade,
+              source: "github",
             },
           ];
         }
@@ -1882,6 +2057,26 @@ export class PluginService {
               releaseUrl: fallbackUrl,
               publishedAt: null,
               canAutoUpgrade,
+              source: "github",
+            },
+          ];
+        }
+        // npm registry fallback (only for targets that declare npmPackage).
+        const npmLatest = await fetchNpmLatest();
+        if (npmLatest) {
+          const hasUpdate = Boolean(localVersion && npmLatest.latestVersion && compareSemver(npmLatest.latestVersion, localVersion) > 0);
+          return [
+            id,
+            {
+              ok: true,
+              repo,
+              localVersion,
+              latestVersion: npmLatest.latestVersion,
+              hasUpdate,
+              releaseUrl: npmLatest.releaseUrl,
+              publishedAt: null,
+              canAutoUpgrade,
+              source: npmLatest.source,
             },
           ];
         }
@@ -1890,6 +2085,24 @@ export class PluginService {
           { ok: false, repo, localVersion, latestVersion: null, hasUpdate: false, releaseUrl: fallbackUrl, canAutoUpgrade },
         ];
       } catch {
+        const npmLatest = await fetchNpmLatest();
+        if (npmLatest) {
+          const hasUpdate = Boolean(localVersion && npmLatest.latestVersion && compareSemver(npmLatest.latestVersion, localVersion) > 0);
+          return [
+            id,
+            {
+              ok: true,
+              repo,
+              localVersion,
+              latestVersion: npmLatest.latestVersion,
+              hasUpdate,
+              releaseUrl: npmLatest.releaseUrl,
+              publishedAt: null,
+              canAutoUpgrade,
+              source: npmLatest.source,
+            },
+          ];
+        }
         return [
           id,
           { ok: false, repo, localVersion, latestVersion: null, hasUpdate: false, releaseUrl: fallbackUrl, canAutoUpgrade },
@@ -1945,6 +2158,60 @@ export class PluginService {
         error: "自动升级 GemBridge 失败，请点击卡片「文档 ↗」前往 GitHub Release 手动升级。",
       };
     }
+    if (id === "gemini-local-master-hub") {
+      const engineDir = path.join(this.repoRoot, "services", "local-tool-engine");
+      if (!fs.existsSync(path.join(engineDir, "package.json"))) {
+        return {
+          ok: false,
+          output: "",
+          error: "缺少 services/local-tool-engine/package.json，无法升级受管本地工具内核。",
+        };
+      }
+      // Windows 必须走 npm.cmd（execFile 不能直接执行 npm 的 .cmd shim）。
+      const npmCmd = process.platform === "win32" ? "npm.cmd" : "npm";
+      const installRes = await runFile(
+        npmCmd,
+        ["install", "--no-audit", "--no-fund", "gemini-local-master-hub@latest"],
+        { cwd: engineDir, timeoutMs: 180_000, shell: npmCmd.endsWith(".cmd") }
+      );
+      if (!installRes.ok) {
+        return {
+          ok: false,
+          output: `${installRes.stdout || ""}${installRes.stderr || ""}`.trim(),
+          error:
+            installRes.error ||
+            "npm install gemini-local-master-hub@latest 失败，受管内核未更新。",
+        };
+      }
+      // 刷新上游缓存，避免旧的版本号继续命中缓存。
+      this.upstreamCache = { value: null, at: 0 };
+      // 轻量冒烟校验：node <entry> --stdio -> initialize + tools/list
+      const smoke = await this.smokeCheckLocalToolEngine({ timeoutMs: 25_000 });
+      if (!smoke.ok) {
+        return {
+          ok: false,
+          output: `${installRes.stdout || ""}${installRes.stderr || ""}`.trim(),
+          error: `受管本地工具内核冒烟校验失败（已安装但未通过 initialize + tools/list）：${smoke.error || "unknown"}`,
+        };
+      }
+      // 热重启受管内核（如果调用方提供了回调）。
+      let restartNote = "";
+      if (typeof this.onLocalToolEngineUpgraded === "function") {
+        try {
+          const restarted = await this.onLocalToolEngineUpgraded();
+          restartNote = restarted?.ok === false
+            ? `\n[热重启失败] ${restarted.error || restarted.message || "unknown"}`
+            : "\n[已热重启受管本地工具内核]";
+        } catch (err) {
+          restartNote = `\n[热重启异常] ${err?.message || String(err)}`;
+        }
+      }
+      return {
+        ok: true,
+        output: `${installRes.stdout || ""}${installRes.stderr || ""}\n[冒烟校验通过] tools/list 返回 ${smoke.toolCount} 个工具${restartNote}`.trim(),
+        error: null,
+      };
+    }
     return { ok: false, output: "", error: "该插件请前往 GitHub Release 下载安装包升级" };
   }
 
@@ -1962,12 +2229,15 @@ export class PluginService {
       "happy-zh-cn",
       "desktop-pet-bridge",
       "agent-hud-slot",
+      "gemini-local-master-hub",
     ]);
     if (!known.has(id)) {
       return { ok: false, output: "", error: `未知插件: ${id}` };
     }
 
     switch (action) {
+      case "upgrade-local-tool-engine":
+        return this.upgradePlugin("gemini-local-master-hub");
       case "start":
         if (id === "happy-desktop" || id === "muse4ai") {
           const app =
