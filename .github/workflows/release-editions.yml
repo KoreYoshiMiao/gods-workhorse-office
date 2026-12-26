@@ -155,7 +155,7 @@ jobs:
 
   release-allinone-macos:
     name: "All-in-One Edition (macOS arm64 + x64 + Real Mac Smoke)"
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
     defaults:
       run:

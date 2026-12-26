@@ -22,7 +22,7 @@ defaults:
 jobs:
   build-macos:
     name: Build macOS DMG and ZIP
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       CI: "true"
