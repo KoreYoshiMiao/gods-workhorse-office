@@ -1,4 +1,4 @@
-# God's Workhorse Office · AgentHub Mesh v0.1.6 — Architecture & Design Specification
+# God's Workhorse Office · AgentHub Mesh v0.1.7 — Architecture & Design Specification
 
 ## 1. Vision & Scope
 
@@ -9,6 +9,7 @@
 - **Unified Remote MCP Gateway (`127.0.0.1:47881`)** with clean-room OAuth 2.1 (PKCE S256), one-time PIN, and Secret Shield outbound redaction
 - **Zero-Token Mobile / iPad Command Room** via Happy `Artifacts` KV + SSE
 - **Bilingual `中 / EN` UI** with 4 themes (**Light**, **Paper Ink**, **System**, **Dark**), **Act / Plan / Chat** 3-state dispatch modes, and one-click Plugin & Health Hub
+- **v0.1.7 Workbench**: room lifecycle & smart sorting, Git Diff review drawer, Git Worktree isolation, unified approval & scheduled automation center, and minimize-to-system-tray
 
 ---
 
@@ -26,6 +27,8 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 5. **🌐 Gemini 桌面端 (Gemini Desktop)**: Native borderless Win32 docking of official `Gemini.exe` (launched with `--force-renderer-accessibility`), strictly matching exact title `"Gemini"` to exclude the `540×500` `"Google Gemini"` mini window, with 4-tier fallback for hidden/minimized windows. Set `AGENTHUB_GEMINI_MODE=chrome` to roll back to standalone Chrome `--app=https://gemini.google.com/app` (reusing active Chrome profile by default, or isolated `profiles/chrome-gemini` via `AGENTHUB_GEMINI_ISOLATED=1`).
 6. **⚙️ 插件与部署库 (Plugins & Deploy Hub)**: Status checks, doctor/start/restart, Chinese patch apply/restore, Happy `happy.toml`/`mcp.toml` hot-config editor with `.bak-*` backups, plus Health Check & Privacy Scan modals.
 
+**Tray & Single-Instance Behavior (v0.1.7)**: Closing the window minimizes `AgentHubShell` to the system tray (`NotifyIcon`); double-click or the tray menu restores it, and the menu's Exit item fully quits. Re-launching the exe posts the `AgentHubShell_WakeFromTray` window message to wake the running tray instance instead of starting a second process.
+
 **Zero-White-Screen & Zero-Leak Win32 Docking Invariants (`WindowDocker.cs` + `MainForm.cs`):**
 - Never mutates `GWL_STYLE` (preserving Chromium/WinUI 3 DirectComposition swap chains) and avoids cross-process `SetParent` IME bugs.
 - Combines `GWLP_HWNDPARENT`, `WS_EX_TOOLWINDOW`, `SetWindowPos`, `SetWindowRgn`, and `PerMonitorV2` DPI tracking.
@@ -41,8 +44,9 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 ## 3. Core Subsystems & Data Flow
 
 ### 3.1 Hub & Two-Layer Transparent Dispatch (`hub/server.mjs`, `127.0.0.1:47880`)
-- Exposes Web UI, REST API (`/api/health`, `/api/state`, `/api/rooms`, `/api/plugins`, `/api/media`), live SSE (`/api/events`), and Streamable HTTP MCP (`http://127.0.0.1:47880/mcp` with 7 `office_*` tools: `office_list_rooms`, `office_create_room`, `office_dispatch`, `office_read_room`, `office_desktop_status`, `office_pull_inbox`, `office_complete_inbox`).
+- Exposes Web UI, REST API (`/api/health`, `/api/state`, `/api/rooms`, `/api/plugins`, `/api/media`), live SSE (`/api/events`), and Streamable HTTP MCP (`http://127.0.0.1:47880/mcp` with all 8 `office_*` tools: `office_list_rooms`, `office_create_room`, `office_dispatch`, `office_read_room`, `office_desktop_status`, `office_pull_inbox`, `office_complete_inbox`, `office_request_approval`).
 - **Strict `@mention` & Bidirectional Loop Protection**: Messages without `@` wake 0 engines. Every dispatch carries `traceId`, `hopCount` (cap `MAX_DISPATCH_HOPS = 3`), and `visitedEngines`; re-dispatching to an already-visited engine or exceeding hop limit is rejected with a clear receipt.
+- **Room Lifecycle & Smart Sorting (`hub/lib/rooms.mjs`)**: `RoomStore` serializes every mutation and orders room summaries by latest activity — the 🧭 Command Room on top, then pinned rooms (newest first), then active rooms (newest first) — with archived rooms sinking to the bottom. Archiving writes a Markdown snapshot into `hub/data/archives/`; `DEFAULT_LIFECYCLE_POLICY` controls auto-archive (`autoArchiveEnabled` / `autoArchiveDays`, 3 days by default), the active-room cap (`maxActiveRooms`, 15), snapshot-on-archive (`autoExportOnArchive`) and an opt-in auto-delete (`autoDeleteArchivedDays: 0`, disabled for safety), while protecting the Command Room, pinned rooms and Muse radar rooms. A new message or dispatch into an archived room unarchives and re-wakes it. Endpoints: `POST /api/rooms/bulk-archive`, `POST /api/rooms/purge-archived`, `POST /api/rooms/:id/archive`, `POST /api/rooms/:id/unarchive`, and `POST /api/rooms/:id/fork` for conversation forking.
 - **Sub-Role Routing**: Bare `@小缪` / `@muse` routes to Meta Muse Desktop; `@muse-ops` / `@小缪员工` / `@多员工` and specialist sub-roles `@小缪:<handle>` / `@muse:<handle>` route directly to the `47822` guarded multi-employee pool. Bare `@哈基米` / `@gemini` routes to Gemini Desktop (auto-degrading to `8086` web bridge if unavailable); `@网页gemini` / `@gemini_web` targets `8086` directly.
 - **Passive Watchers**:
   - `CospanWatcher` (`hub/lib/cospan-watcher.mjs`): 3s `cwd`-scoped mirroring for external `cospan` jobs.
@@ -61,7 +65,7 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 
 ### 3.3 Unified Remote MCP Gateway (`127.0.0.1:47881`)
 - **`hub/lib/remote-gateway.mjs` + `hub/lib/oauth2-gate.mjs` + `hub/lib/managed-tool-engine.mjs`**:
-  - Aggregates the 7 `office_*` tools with an optional, user-installed external stdio tool engine in `services/local-tool-engine/` (cleanly separated from this MIT repo; strictly serializes `desktop_*` calls via resource lock).
+  - Aggregates all 8 `office_*` tools (including `office_request_approval`) with an optional, user-installed external stdio tool engine in `services/local-tool-engine/` (cleanly separated from this MIT repo; strictly serializes `desktop_*` calls via resource lock).
   - **Clean-room OAuth 2.1 + PKCE S256**: RFC 9728 / 8414 / 7591 metadata, Dynamic Client Registration, scrypt-hashed **one-time PIN** (loopback-only retrieval, 5 failures → 5-minute lockout), plus per-client SecretPath (`/mcp/c/:clientId/:secret`) and Bearer auth.
   - **Secret Shield Outbound Redaction**: Redacts PEM keys, API keys (`sk-*`, `AIza*`, `gh*_*`, `github_pat_*`), Bearer tokens, and secret assignments from `office_*` responses on both `/mcp` and `/mcp/c/:clientId/:secret` while preserving code identifiers, placeholders, and `type === "image"` base64 payloads.
   - **Tailscale Funnel Integration**: Read-only probing via `TAILSCALE_FUNNEL_URL` / `OFFICE_FUNNEL_URL`; Hub never exposes plaintext credentials.
@@ -69,6 +73,32 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 ### 3.4 Zero-Token Mobile / iPad Sync (`hub/lib/happy-sync.mjs`)
 - Connects directly to the local `happy-agent` socket/pipe and publishes a self-contained mobile-first web artifact (**「🧭 牛马办公室 · 总指挥室」**) with `assets/icon.png` cover logo.
 - Syncs rooms, messages, commander switching, and compressed photo uploads purely over Artifact KV + SSE (`0` extra LLM tokens). Opt-out via `AGENTHUB_HAPPY_SYNC=0`.
+
+### 3.5 Git Diff Review Drawer & Workbench UX (`hub/lib/git-diff.mjs`, `ui/diff-drawer.js`, `ui/command-palette.js`, `ui/room-queue.js`)
+
+- **Git Diff Drawer (`hub/lib/git-diff.mjs` + `ui/diff-drawer.js`)**: A collapsible right-hand review panel. `inspectRoomGitStatus(cwd)` backs `GET /api/rooms/:id/git/status`, `getRoomFileDiff` backs `GET /api/rooms/:id/git/diff?path=...`, and `commitRoomChanges` backs `POST /api/rooms/:id/git/commit`. `buildDiffReviewPrompt` turns a single-file diff into a review prompt that the UI injects into the active room for a chosen engine; commits take a required message (≤ 500 chars) and report the resulting hash.
+- **Workbench UX**: Sidebar status filters (All / Running / Unread / Pinned) and a running / needs-attention status ring; `Ctrl+K` command palette (`ui/command-palette.js`) grouped into quick actions, rooms, archived rooms and engines; completion desktop notifications (`Notification` API, toggleable); per-room outbound message queue (`ui/room-queue.js`) so consecutive dispatches serialize instead of interleaving; conversation fork via `POST /api/rooms/:id/fork`.
+
+### 3.6 Git Worktree Isolation (`hub/lib/worktree.mjs`, `ui/worktree-panel.js`)
+
+- Creating a room with `useWorktree: true` calls `createRoomWorktree` and points the room's `cwd` at a dedicated worktree on its own branch; if room creation fails the worktree and branch are rolled back (`removeRoomWorktree({ deleteBranch: true })`) so no orphan directory is left behind.
+- Per-room routes: `GET /api/rooms/:id/worktree` (branch state via `inspectRoomWorktree`), `POST /api/rooms/:id/worktree/merge-archive` (`mergeRoomWorktree`), and `POST /api/rooms/:id/worktree/cleanup`. Branch names are validated (`validateBranchName`), the repository root can never be removed, merges refuse a dirty main working tree, and a conflicted merge aborts automatically leaving the main repo clean.
+- `parseWorktreeList` parses `git worktree list --porcelain`; `DEFAULT_WORKTREES_ROOT` is exported for tests.
+
+### 3.7 Unified Approval & Automations Center (`hub/lib/approval-center.mjs`, `ui/approval-center.js`)
+
+- `createApprovalCenter` aggregates **pending approvals**, pending `desktopInbox` tasks, and Muse quota-guard alerts into one store (versioned, `STORE_VERSION = 1`), with `dedupeKey`-based in-place updates for repeated requests and a `HISTORY_LIMIT` of 30.
+- **Routes**: `GET /api/approvals`, `POST /api/approvals`, `POST /api/approvals/:id/decide`, `POST /api/approvals/inbox/:taskId/action`, and `GET/POST/PATCH/DELETE /api/automations` plus `POST /api/automations/:id/run`. Static routes are registered before parameterized ones so `/api/approvals/snapshot` and `/api/approvals/inbox/:taskId/action` always win.
+- **Scheduler**: a **60-second ticker** in `hub/server.mjs` (`automationTick`) runs due automations serially via `approvalCenter.getDueAutomations()`, comparing `lastRunAt` against `intervalMinutes * 60_000`.
+- **New 8th MCP tool `office_request_approval`**: any engine can raise a human-decision request (title required) into the center instead of asking in chat; it is exposed on both `/mcp` and the `:47881` remote gateway.
+- **Mobile sync**: `getMobileSnapshot()` produces a compact snapshot capped at `MOBILE_SNAPSHOT_MAX_BYTES` (80 KiB) that `hub/lib/happy-sync.mjs` ships over Happy Artifact KV; the phone renders the approval drawer and sends `approval_decide` commands back, so approvals cost zero extra tokens.
+- **UI**: top-bar live SSE badge with pending count, and three tabs — Pending / Scheduled automations / History (`ui/approval-center.js`).
+
+### 3.8 Minimize to System Tray (`shell-win/`, `shell-electron/`)
+
+- Closing the main window hides it to a **NotifyIcon tray icon** instead of exiting; double-click restores, and the context menu exposes restore and a confirmed full exit.
+- Windows registers the `AgentHubShell_WakeFromTray` window message in `Program.cs` / `MainForm.cs` as a **single-instance wake mutex**: launching `AgentHubShell.exe` again wakes the existing tray window instead of opening a second process.
+- Both `shell-win` and `shell-electron` hide all docked windows on minimize and re-tuck them on restore (`SetOwnerMinimized` + `RefreshGeometry`), so tray/minimize never leaks a floating docked window.
 
 ---
 
@@ -79,6 +109,6 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 - **Anti-Ban Discipline**: Gemini Web Bridge enforces concurrency = 1 FIFO queue, 5s cooldown, MV3 `chrome.alarms` keepalive, and zero auto-retries on 429/CAPTCHA.
 - **95% Weekly Quota Hard Fuse**: `services/muse-quota-guard/` reads local `muse.sqlite` read-only and blocks all mutating calls at `>= 95%` weekly usage or `additional.usedPercent > 0%` (shared across Meta Muse Desktop and 47822 pool).
 - **Automated Verification Gates**:
-  - `npm run check`: syntax verification across all 22 core JS/MJS modules;
-  - `npm test`: **6 unit test suites / 56 test cases** covering desktop bridge, desktop inbox, Happy sync, MuseWatcher, remote gateway (OAuth + Secret Shield), and TranscriptWatcher;
+  - `npm run check`: syntax verification across all core JS/MJS modules (including the new `hub/lib/git-diff.mjs`, `worktree.mjs`, `approval-center.mjs` and all new UI modules);
+  - `npm test`: **13 unit test suites / 180 test cases** covering the desktop bridge, desktop inbox, Happy sync, MuseWatcher, remote gateway (OAuth + Secret Shield), TranscriptWatcher, room lifecycle (`rooms`), Git diff (`git-diff`), per-room message queue (`room-queue`), Worktree isolation (`worktree`), approval & automations center (`approval-center`), and the workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`);
   - `scripts/scan-privacy.ps1` / `scripts/scan-privacy.sh`: mandatory pre-push zero-leak scan blocking personal paths, keys, JWTs, emails, and forbidden binaries.

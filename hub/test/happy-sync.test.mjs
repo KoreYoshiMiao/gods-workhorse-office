@@ -419,6 +419,9 @@ async function setup({ html = "<!doctype html><h1>office</h1>", stubs = {} } = {
     onSetCommanderCommand:
       stubs.onSetCommanderCommand ||
       (async ({ commander }) => ({ commander })),
+    onApprovalDecideCommand: stubs.onApprovalDecideCommand || null,
+    onInboxActionCommand: stubs.onInboxActionCommand || null,
+    onRunAutomationCommand: stubs.onRunAutomationCommand || null,
   });
 
   const removeListener = eventHub.addListener((event, payload) =>
@@ -913,6 +916,175 @@ test("review regressions: mobile HTML form refs, owner guard, and rate limit", a
     const cmdStored = mock.getEntry("cmd/commander-1");
     assert.equal(cmdStored?.value?.status, "done");
     assert.equal(cmdStored?.value?.commander, "codex");
+  } finally {
+    await ctx.close();
+  }
+});
+
+test("approvals KV sync and approval/inbox/automation commands dispatch to callbacks", async () => {
+  const calls = { approve: [], inbox: [], automation: [], events: [] };
+  let approvalsVersion = 1;
+  const approvalCenter = {
+    getMobileSnapshot() {
+      const version = approvalsVersion;
+      approvalsVersion += 1;
+      return {
+        version: 1,
+        generatedAt: new Date().toISOString(),
+        pendingCount: 2,
+        totalCounts: { approvals: 1, history: 0, inboxPending: 1, automations: 1 },
+        approvals: [
+          {
+            id: "apr-1",
+            kind: "shell",
+            title: version === 1 ? "首次审批：删除临时文件" : "二次审批：推送发布",
+            severity: "high",
+            status: "pending",
+            roomId: "room-1",
+            roomName: "联调房间",
+            engine: "codex",
+            summary: "rm -rf ./dist 并重新打包",
+            createdAt: new Date().toISOString()
+          }
+        ],
+        inboxPending: [
+          {
+            taskId: "task-1",
+            roomId: "room-1",
+            roomName: "联调房间",
+            prompt: "整理今天的会议纪要",
+            status: "pending",
+            target: "claude",
+            createdAt: new Date().toISOString()
+          }
+        ],
+        alerts: [],
+        automations: [
+          {
+            id: "auto-1",
+            name: "每日站会提醒",
+            enabled: true,
+            intervalMinutes: 60,
+            lastRunAt: null,
+            lastStatus: null,
+            lastSummary: "",
+            runCount: 0
+          }
+        ]
+      };
+    }
+  };
+
+  const ctx = await setup({
+    stubs: {
+      onApprovalDecideCommand: async (args) => {
+        calls.approve.push(args);
+        return { approvalId: args.approvalId, decision: args.decision };
+      },
+      onInboxActionCommand: async (args) => {
+        calls.inbox.push(args);
+        return { taskId: args.taskId, action: args.action };
+      },
+      onRunAutomationCommand: async (args) => {
+        calls.automation.push(args);
+        return { automationId: args.automationId };
+      }
+    }
+  });
+  const { bridge, mock, eventHub } = ctx;
+  bridge.approvalCenter = approvalCenter;
+  const originalHubEvent = bridge.onHubEvent.bind(bridge);
+  eventHub.addListener((event, payload) => {
+    calls.events.push(event);
+    originalHubEvent(event, payload);
+  });
+  try {
+    assert.equal(await bridge.start(), true);
+
+    // 初始整量同步即写入 state/approvals。
+    const initialApprovals = await waitFor(() => mock.getEntry("state/approvals"), {
+      label: "initial approvals sync",
+    });
+    assert.equal(initialApprovals.value.pendingCount, 2);
+    assert.equal(initialApprovals.value.approvals.length, 1);
+    assert.equal(initialApprovals.value.approvals[0].title, "首次审批：删除临时文件");
+    assert.equal(initialApprovals.value.inboxPending[0].taskId, "task-1");
+    assert.equal(initialApprovals.value.automations[0].id, "auto-1");
+
+    // approval_center 事件只让 state/approvals 变脏并触发一次增量重写。
+    eventHub.broadcastEvent("approval_center", { type: "approval_center", timestamp: new Date().toISOString() });
+    await waitFor(
+      () => mock.getEntry("state/approvals")?.value?.approvals?.[0]?.title === "二次审批：推送发布",
+      { label: "approvals re-sync after event" }
+    );
+
+    // approval_decide
+    mock.writeEntry("cmd/approve-1", {
+      id: "approve-1",
+      action: "approval_decide",
+      approvalId: "apr-1",
+      decision: "approved",
+      note: "同意",
+      status: "queued"
+    });
+    await waitFor(() => calls.approve.length === 1, { label: "approval_decide callback" });
+    assert.deepEqual(calls.approve[0], { approvalId: "apr-1", decision: "approved", note: "同意" });
+    await waitFor(() => mock.getEntry("cmd/approve-1")?.value?.status === "done", {
+      label: "approval_decide done",
+    });
+    assert.equal(mock.getEntry("cmd/approve-1").value.decision, "approved");
+
+    // inbox_action
+    mock.writeEntry("cmd/inbox-1", {
+      id: "inbox-1",
+      action: "inbox_action",
+      taskId: "task-1",
+      inboxAction: "complete",
+      note: "已处理",
+      status: "queued"
+    });
+    await waitFor(() => calls.inbox.length === 1, { label: "inbox_action callback" });
+    assert.deepEqual(calls.inbox[0], { taskId: "task-1", action: "complete", note: "已处理" });
+    await waitFor(() => mock.getEntry("cmd/inbox-1")?.value?.status === "done", {
+      label: "inbox_action done",
+    });
+
+    // run_automation
+    mock.writeEntry("cmd/auto-1", {
+      id: "auto-1",
+      action: "run_automation",
+      automationId: "auto-1",
+      status: "queued"
+    });
+    await waitFor(() => calls.automation.length === 1, { label: "run_automation callback" });
+    assert.deepEqual(calls.automation[0], { automationId: "auto-1" });
+    await waitFor(() => mock.getEntry("cmd/auto-1")?.value?.status === "done", {
+      label: "run_automation done",
+    });
+
+    // 非法 decision / 缺 approvalId 直接回写 error，不触发回调。
+    mock.writeEntry("cmd/approve-bad", {
+      id: "approve-bad",
+      action: "approval_decide",
+      approvalId: "apr-2",
+      decision: "maybe",
+      status: "queued"
+    });
+    await waitFor(() => mock.getEntry("cmd/approve-bad")?.value?.status === "error", {
+      label: "invalid decision error",
+    });
+    assert.equal(calls.approve.length, 1);
+
+    // 未注入 approvalCenter 时 approvalsPayload 回落为空骨架。
+    const bare = new HappySyncBridge({ disabled: true });
+    const fallback = bare.approvalsPayload();
+    assert.equal(fallback.pendingCount, 0);
+    assert.deepEqual(fallback.approvals, []);
+    assert.deepEqual(fallback.inboxPending, []);
+    assert.deepEqual(fallback.automations, []);
+    assert.equal(typeof fallback.updatedAt, "string");
+
+    assert.ok(calls.events.includes("approval_center"));
   } finally {
     await ctx.close();
   }

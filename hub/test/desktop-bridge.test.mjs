@@ -941,6 +941,7 @@ test("concurrent gemini and muse dispatches serialize inject via global UIA lock
       prompt: "task m",
       receiptsDir: dir,
       driverRunner,
+      museOfflineChecker: () => false,
       timeoutMs: 3000,
       pollIntervalMs: 15,
     }),

@@ -183,6 +183,10 @@ export class HappySyncBridge {
     onCreateRoomCommand = async () => ({}),
     onDeleteRoomCommand = async () => ({}),
     onSetCommanderCommand = async () => ({}),
+    approvalCenter = null,
+    onApprovalDecideCommand = null,
+    onInboxActionCommand = null,
+    onRunAutomationCommand = null,
     socketPath = null,
     token = null,
     happyHomeDir = null,
@@ -198,6 +202,10 @@ export class HappySyncBridge {
     this.onCreateRoomCommand = onCreateRoomCommand;
     this.onDeleteRoomCommand = onDeleteRoomCommand;
     this.onSetCommanderCommand = onSetCommanderCommand;
+    this.approvalCenter = approvalCenter;
+    this.onApprovalDecideCommand = onApprovalDecideCommand;
+    this.onInboxActionCommand = onInboxActionCommand;
+    this.onRunAutomationCommand = onRunAutomationCommand;
     this.platform = platform;
 
     this.happyHomeDir = path.resolve(
@@ -740,6 +748,29 @@ export class HappySyncBridge {
     return buildRoomMessagesPayload(room, messages);
   }
 
+  /**
+   * Approval center / inbox / automation snapshot for the mobile artifact.
+   * Falls back to an empty skeleton when no approval center is wired in.
+   */
+  approvalsPayload() {
+    if (this.approvalCenter && typeof this.approvalCenter.getMobileSnapshot === "function") {
+      try {
+        const snapshot = this.approvalCenter.getMobileSnapshot();
+        if (snapshot && typeof snapshot === "object") return snapshot;
+      } catch {
+        // Fall through to the empty skeleton.
+      }
+    }
+    return {
+      pendingCount: 0,
+      approvals: [],
+      inboxPending: [],
+      alerts: [],
+      automations: [],
+      updatedAt: nowIso(),
+    };
+  }
+
   async syncAllNow() {
     if (!this.artifactId || (!this.connected && this.status !== "syncing")) return false;
     for (const timer of this.debounceTimers.values()) clearTimeout(timer);
@@ -755,6 +786,7 @@ export class HappySyncBridge {
     }
 
     await this.setKv("state/agents", this.agentsPayload());
+    await this.setKv("state/approvals", this.approvalsPayload());
     await this.setKv("rooms/index", this.roomsIndexPayload());
     for (const room of rooms) {
       const payload = this.roomMessagesPayload(room.id);
@@ -782,6 +814,10 @@ export class HappySyncBridge {
     }
     if (key === "rooms/index") {
       await this.setKv(key, this.roomsIndexPayload());
+      return;
+    }
+    if (key === "state/approvals") {
+      await this.setKv(key, this.approvalsPayload());
       return;
     }
     if (key.startsWith("rooms/") && key.endsWith("/messages")) {
@@ -816,6 +852,10 @@ export class HappySyncBridge {
     if (!this.running || this.disabled) return;
     if (event === "agent_state") {
       this.markDirty("state/agents");
+      return;
+    }
+    if (event === "approval_center") {
+      this.markDirty("state/approvals");
       return;
     }
     if (event === "room_list") {
@@ -1078,6 +1118,48 @@ export class HappySyncBridge {
           throw new Error("set_commander 指令缺少 commander");
         }
         result = await this.onSetCommanderCommand({ commander: value.commander.trim() });
+      } else if (value.action === "approval_decide") {
+        const approvalId =
+          typeof value.approvalId === "string" ? value.approvalId.trim() : "";
+        if (!approvalId) throw new Error("approval_decide 指令缺少 approvalId");
+        const decision = typeof value.decision === "string" ? value.decision.trim() : "";
+        if (!["approved", "skipped", "rejected"].includes(decision)) {
+          throw new Error("approval_decide 指令缺少有效 decision");
+        }
+        if (typeof this.onApprovalDecideCommand !== "function") {
+          throw new Error("approval_decide 暂不可用");
+        }
+        const note = typeof value.note === "string" ? value.note : undefined;
+        result = await this.onApprovalDecideCommand({
+          approvalId,
+          decision,
+          ...(note !== undefined ? { note } : {}),
+        });
+      } else if (value.action === "inbox_action") {
+        const taskId = typeof value.taskId === "string" ? value.taskId.trim() : "";
+        if (!taskId) throw new Error("inbox_action 指令缺少 taskId");
+        const inboxAction =
+          typeof value.inboxAction === "string" ? value.inboxAction.trim() : "";
+        if (!["complete", "skip", "retry"].includes(inboxAction)) {
+          throw new Error("inbox_action 指令缺少有效 inboxAction");
+        }
+        if (typeof this.onInboxActionCommand !== "function") {
+          throw new Error("inbox_action 暂不可用");
+        }
+        const note = typeof value.note === "string" ? value.note : undefined;
+        result = await this.onInboxActionCommand({
+          taskId,
+          action: inboxAction,
+          ...(note !== undefined ? { note } : {}),
+        });
+      } else if (value.action === "run_automation") {
+        const automationId =
+          typeof value.automationId === "string" ? value.automationId.trim() : "";
+        if (!automationId) throw new Error("run_automation 指令缺少 automationId");
+        if (typeof this.onRunAutomationCommand !== "function") {
+          throw new Error("run_automation 暂不可用");
+        }
+        result = await this.onRunAutomationCommand({ automationId });
       } else {
         throw new Error(`不支持的指令: ${String(value.action)}`);
       }
@@ -1095,6 +1177,14 @@ export class HappySyncBridge {
         done.roomId = value.roomId;
       } else if (value.action === "set_commander") {
         done.commander = result?.commander || value.commander;
+      } else if (value.action === "approval_decide") {
+        done.approvalId = value.approvalId;
+        done.decision = result?.decision || value.decision;
+      } else if (value.action === "inbox_action") {
+        done.taskId = value.taskId;
+        done.inboxAction = value.inboxAction;
+      } else if (value.action === "run_automation") {
+        done.automationId = value.automationId;
       } else {
         const roomId = result?.roomId || result?.id || null;
         if (roomId) done.roomId = roomId;

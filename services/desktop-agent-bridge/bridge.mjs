@@ -306,7 +306,12 @@ export async function ensureDesktopAppReady({
       : driverRunner || launcher
         ? null
         : relaunchGeminiWithAccessibility;
-  const checkMuseOffline = typeof museOfflineChecker === "function" ? museOfflineChecker : isMuseTrayOffline;
+  const checkMuseOffline =
+    typeof museOfflineChecker === "function"
+      ? museOfflineChecker
+      : driverRunner || launcher
+        ? () => false
+        : isMuseTrayOffline;
   const isReady = (st, requireUia = false) =>
     Boolean(
       st &&

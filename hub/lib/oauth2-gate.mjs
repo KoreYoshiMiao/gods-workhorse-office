@@ -56,10 +56,6 @@ function iso(ms = nowMs()) {
   return new Date(ms).toISOString();
 }
 
-function b64url(buf) {
-  return Buffer.from(buf).toString("base64url");
-}
-
 function sha256b64url(input) {
   return crypto.createHash("sha256").update(input).digest("base64url");
 }

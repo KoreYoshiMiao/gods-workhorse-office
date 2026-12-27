@@ -7,9 +7,11 @@ const {
   BaseWindow,
   BrowserWindow,
   Menu,
+  Tray,
   WebContentsView,
   ipcMain,
   nativeTheme,
+  nativeImage,
   session,
   shell
 } = require("electron");
@@ -70,6 +72,7 @@ let shutdownStarted = false;
 let shutdownComplete = false;
 let appQuitting = false;
 let ipcRegistered = false;
+let tray = null;
 
 const tabRecords = new Map();
 const barOwners = new Map();
@@ -1513,6 +1516,7 @@ async function handleShellMessage(payload) {
       appState.lang = payload.lang === "en" ? "en" : "zh";
       updateWindowTitle();
       buildApplicationMenu();
+      refreshTrayMenu();
       sendAllBarStates();
       break;
     default:
@@ -1598,6 +1602,12 @@ async function createShellWindow() {
     event.preventDefault();
     updateWindowTitle();
   });
+  win.on("close", (event) => {
+    if (appQuitting) return;
+    if (!tray || tray.isDestroyed()) return;
+    event.preventDefault();
+    win.hide();
+  });
   win.webContents.setWindowOpenHandler((details) => handleWindowOpen(null, details));
   win.webContents.on("did-create-window", (childWindow) => configurePopupWindow(childWindow, null));
   win.webContents.on("will-navigate", (event, targetUrl) => {
@@ -1680,6 +1690,86 @@ function buildApplicationMenu() {
     }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function buildTrayMenu() {
+  const english = appState.lang === "en";
+  return Menu.buildFromTemplate([
+    {
+      label: english ? "Show Main Window" : "显示主窗口",
+      click: () => restoreMainWindowFromTray()
+    },
+    { type: "separator" },
+    {
+      label: english ? "Exit Office" : "退出办公室",
+      click: () => {
+        appQuitting = true;
+        app.quit();
+      }
+    }
+  ]);
+}
+
+function restoreMainWindowFromTray() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    void createShellWindow().catch((error) => {
+      log("error", `Tray window creation failed: ${error?.stack || error}`);
+    });
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray && !tray.isDestroyed()) return tray;
+  try {
+    const iconPath = path.join(resolveResourceRoot(), "assets", "icon.png");
+    if (!fs.existsSync(iconPath)) {
+      log("warn", `Tray icon skipped: ${iconPath} does not exist.`);
+      return null;
+    }
+    const image = nativeImage.createFromPath(iconPath);
+    if (!image || image.isEmpty()) {
+      log("warn", `Tray icon skipped: ${iconPath} could not be decoded.`);
+      return null;
+    }
+    tray = new Tray(image);
+    tray.setToolTip("上帝的牛马办公室 — AgentHub Mesh");
+    tray.setContextMenu(buildTrayMenu());
+    tray.on("click", () => restoreMainWindowFromTray());
+    tray.on("double-click", () => restoreMainWindowFromTray());
+    return tray;
+  } catch (error) {
+    log("warn", `Tray icon setup failed: ${error?.message || error}`);
+    tray = null;
+    return null;
+  }
+}
+
+function destroyTray() {
+  if (!tray) return;
+  try {
+    if (!tray.isDestroyed()) tray.destroy();
+  } catch {
+    // ignore teardown races
+  }
+  tray = null;
+}
+
+function refreshTrayMenu() {
+  if (!tray || tray.isDestroyed()) return;
+  try {
+    tray.setContextMenu(buildTrayMenu());
+    tray.setToolTip(
+      appState.lang === "en"
+        ? "God's Workhorse Office — AgentHub Mesh"
+        : "上帝的牛马办公室 — AgentHub Mesh"
+    );
+  } catch {
+    // ignore tray refresh races
+  }
 }
 
 function registerIpcHandlers() {
@@ -1804,6 +1894,7 @@ async function bootstrap() {
   geminiBridgeClient.start();
 
   await createShellWindow();
+  createTray();
 }
 
 if (!isPrimaryInstance) {
@@ -1878,6 +1969,7 @@ if (!isPrimaryInstance) {
   app.on("will-quit", () => {
     shutdownComplete = true;
     appQuitting = true;
+    destroyTray();
   });
 
   process.on("SIGINT", () => app.quit());

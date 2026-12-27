@@ -8,7 +8,9 @@
   <title>上帝的牛马办公室 — AgentHub Mesh</title>
   <link rel="icon" type="image/png" href="/assets/icon.png?v=4" />
   <link rel="apple-touch-icon" href="/assets/icon.png?v=4" />
-  <link rel="stylesheet" href="/styles.css?v=9" />
+  <link rel="stylesheet" href="/styles.css?v=14" />
+  <link rel="stylesheet" href="/p1-features.css?v=14" />
+  <link rel="stylesheet" href="/p2-features.css?v=14" />
 </head>
 <body>
   <div id="app" class="app">
@@ -152,10 +154,28 @@
             </button>
 
             <div class="room-list-head">
-              <span>协作房间</span>
-              <span class="muted" id="room-count">0</span>
+              <div class="room-list-head-left">
+                <span>协作房间</span>
+                <span class="muted" id="room-count">0</span>
+              </div>
+              <button class="room-head-btn" id="btn-room-manage" type="button" title="房间整理与自动归档设置">整理</button>
+            </div>
+            <div class="room-filter-bar" id="room-filter-bar" role="group" aria-label="房间状态筛选">
+              <button class="room-filter-chip is-active" type="button" data-room-filter="all" aria-pressed="true"><span class="room-filter-label">全部</span><span class="room-filter-count" data-filter-count="all">0</span></button>
+              <button class="room-filter-chip" type="button" data-room-filter="running" aria-pressed="false"><span class="room-filter-label">运行中</span><span class="room-filter-count" data-filter-count="running">0</span></button>
+              <button class="room-filter-chip" type="button" data-room-filter="unread" aria-pressed="false"><span class="room-filter-label">未读</span><span class="room-filter-count" data-filter-count="unread">0</span></button>
+              <button class="room-filter-chip" type="button" data-room-filter="pinned" aria-pressed="false"><span class="room-filter-label">置顶</span><span class="room-filter-count" data-filter-count="pinned">0</span></button>
             </div>
             <ul class="room-list" id="room-list"></ul>
+
+            <div class="archived-block" id="archived-block" hidden>
+              <button class="archived-toggle" id="btn-toggle-archived" type="button" aria-expanded="false">
+                <span class="archived-caret" id="archived-caret">▸</span>
+                <span class="archived-label">已归档</span>
+                <span class="muted" id="archived-count">0</span>
+              </button>
+              <ul class="room-list room-list--archived" id="archived-room-list" hidden></ul>
+            </div>
 
             <div class="field">
               <label for="room-cwd">工作区目录</label>
@@ -172,12 +192,27 @@
             <header class="room-header">
               <div class="room-headline">
                 <h2 id="room-name">主调度室</h2>
+                <span class="room-fork-tag" id="room-fork-tag" hidden></span>
+                <button class="room-worktree-pill" id="room-worktree-pill" type="button" hidden title="查看或管理 Git Worktree"></button>
+                <button class="room-worktree-btn" id="btn-worktree-merge" type="button" hidden title="合并分支并归档房间">合并归档</button>
               </div>
               <div class="room-headline-right">
+                <button class="header-tool-btn approval-btn" id="btn-approval-center" type="button" title="待办审批与自动化中心"><span class="approval-icon">📥</span><span class="approval-label">待办</span><span class="approval-badge" id="approval-badge" hidden>0</span></button>
+                <button class="header-tool-btn" id="btn-cmdk" type="button" title="命令面板 Ctrl+K" aria-label="命令面板">⌘K</button>
+                <button class="header-tool-btn" id="btn-notify-toggle" type="button" title="完工桌面通知开关" aria-label="完工桌面通知开关" aria-pressed="false">🔔</button>
+                <button class="header-tool-btn" id="btn-diff-drawer" type="button" title="Git 变更审查抽屉" aria-label="Git 变更审查抽屉" aria-pressed="false">Diff</button>
                 <button class="commander-badge" id="commander-badge" type="button" title="点击切换总指挥"></button>
                 <div class="member-strip" id="member-strip" aria-label="在场引擎"></div>
               </div>
             </header>
+
+            <div class="archived-banner" id="archived-banner" hidden>
+              <span class="archived-banner-text" id="archived-banner-text">📦 此房间已归档</span>
+              <div class="archived-banner-actions">
+                <button class="btn btn-ghost btn-xs" id="btn-unarchive-current" type="button">恢复房间</button>
+                <button class="btn btn-ghost btn-xs" id="btn-export-current" type="button">导出存档</button>
+              </div>
+            </div>
 
             <div class="timeline" id="timeline" aria-live="polite"></div>
 
@@ -187,6 +222,8 @@
                 <div class="quote-body"><strong id="quote-author">引用</strong><span id="quote-text"></span></div>
                 <button class="icon-btn" id="quote-cancel" type="button" aria-label="取消引用">×</button>
               </div>
+
+              <div class="queue-tray" id="queue-tray" hidden></div>
 
               <div class="composer-toolbar">
                 <div class="quick-mentions" id="quick-mentions" aria-label="快速 @"></div>
@@ -216,6 +253,8 @@
               </div>
             </div>
           </section>
+
+          <aside class="diff-drawer" id="diff-drawer" hidden aria-label="Git 变更审查"></aside>
         </div>
       </section>
 
@@ -427,6 +466,6 @@
     <div class="noscript">AgentHub Mesh 需要启用 JavaScript 才能运行。</div>
   </noscript>
 
-  <script type="module" src="/app.js?v=9"></script>
+  <script type="module" src="/app.js?v=14"></script>
 </body>
 </html>

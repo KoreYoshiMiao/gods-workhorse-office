@@ -1,4 +1,4 @@
-# DEPLOY_FOR_AGENT.md — AI Agent Automated Deployment Playbook (v0.1.6)
+# DEPLOY_FOR_AGENT.md — AI Agent Automated Deployment Playbook (v0.1.7)
 
 > **Audience**: Coding agents (Antigravity, Codex, Claude Code, DeepSeek Harness) running on the user's local machine.
 > **Human-in-the-loop rule**: NEVER attempt to bypass logins, CAPTCHAs, 2FA codes, OAuth consent screens, or billing/payment prompts. Pause and ask the user to complete those steps manually.
@@ -16,7 +16,7 @@ Run non-destructive checks first and report a short table to the user:
 5. **Windows only — Edge WebView2 Runtime** (pre-installed on Windows 11 and modern Windows 10).
 6. **Optional installed apps & CLIs** (none are strictly mandatory to open the Command Room):
    - `cospan` CLI (for `@codex`, `@claude`, `@dsh`, `@agy` dispatch)
-   - Windows native desktop targets (v0.1.6 6-tab docking):
+   - Windows native desktop targets (v0.1.7 6-tab docking, plus minimize-to-system-tray):
      - Official **Gemini Desktop**: `%LOCALAPPDATA%\Google\Gemini\app-*\Gemini.exe` (or Chrome fallback via `AGENTHUB_GEMINI_MODE=chrome`)
      - Official **Meta Muse Desktop**: Microsoft Store / MSIX package `Facebook.Muse` (`Muse.Root.exe`)
      - **Happy Desktop**: `%LOCALAPPDATA%\Programs\happy-desktop\Happy.exe`
@@ -68,6 +68,11 @@ Verify that `shell-win\bin\AgentHubShell.exe` exists and the compiler exited wit
 4. **Gemini Anti-Ban Web Bridge Fallback (`127.0.0.1:8085/8086`)**:
    - Load unpacked Chrome extension from `extensions\gemini-browser-mcp-enhanced\` inside the active Chrome profile (set `AGENTHUB_GEMINI_ISOLATED=1` only if an isolated `profiles\chrome-gemini` profile is desired).
    - Pause and ask the user to sign in to `https://gemini.google.com/app` manually if not signed in.
+4. **New in v0.1.7 — Tray, Lifecycle, Diff, Worktree & Approvals**:
+   - **System tray**: closing the Windows shell minimizes it to the tray; restore by double-clicking the tray icon (a second launch wakes the running instance via the `AgentHubShell_WakeFromTray` message). Use the tray menu's **Exit** item to quit fully.
+   - **Room lifecycle**: rooms auto-archive after 3 days of inactivity (keep at most 15 active); archived rooms re-wake on a new message or dispatch and snapshots land in `hub/data/archives/`.
+   - **Git Worktree isolation**: tick the Worktree option when creating a room to bind an isolated branch and working directory; merge-and-archive from the room's Worktree panel.
+   - **Approvals & automations**: the center aggregates pending approvals, `desktopInbox` tasks and Muse guard alerts; a 60-second scheduler runs `/api/automations` tasks. Never approve a pending item on the user's behalf — hand it to the user.
 5. **Optional Autostart Registration** (ask the user first):
    - Windows Hub autostart: `scripts\register-hub-autostart.ps1` (writes its hidden launcher to `%LOCALAPPDATA%\AgentHubMesh\run-hub-hidden.vbs`, keeping the repo clean)
    - Windows bridges: `services\gemini-web-bridge\register-autostart.ps1` and `services\muse-quota-guard\register-autostart.ps1`
@@ -95,17 +100,18 @@ Verify that `shell-win\bin\AgentHubShell.exe` exists and the compiler exited wit
 
 > On macOS, use the dedicated [macOS / POSIX Deployment](#macos--posix-deployment-apple-silicon--intel) section below instead of the PowerShell commands here.
 
-1. Start the Hub (`47880`/`47881`) + local bridges + Windows 6-Tab Desktop Shell:
+1. Start the Hub (`47880`/`47881`) + local bridges + Windows 6-Tab Desktop Shell (which now minimizes to the system tray on close):
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start-agenthub.ps1
    ```
 2. Verify loopback health, MCP endpoints & real-time SSE stream:
    - `GET http://127.0.0.1:47880/api/health` returns `{ "ok": true, ... }` with `museWatcher`, `cospanWatcher`, `transcriptWatcher`, `happySync`, and `processes` (`happy`, `museDesktop`, `muse4ai`, `geminiDesktop`, `chromeGemini`)
    - `GET http://127.0.0.1:47880/api/state` returns live **6-engine** state JSON (`dsh`, `codex`, `claude`, `gemini_web`, `agy`, `muse-ops`)
-   - `GET http://127.0.0.1:47880/mcp` returns `version: "0.1.6"` and all 7 `office_*` tools
+   - `GET http://127.0.0.1:47880/mcp` returns `version: "0.1.7"` and all 8 `office_*` tools (including `office_request_approval`)
+   - `GET http://127.0.0.1:47880/api/approvals` and `GET http://127.0.0.1:47880/api/automations` return the unified approval/automation snapshot (`200 OK`)
    - `GET http://127.0.0.1:47881/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` return HTTP 200 JSON
    - `GET http://127.0.0.1:47880/api/events` streams an initial `agent_state` SSE payload
-3. Run syntax checks, full unit test suite (**6 suites / 58 tests**), and privacy scanner from the repo root:
+3. Run syntax checks, full unit test suite (**13 suites / 180 tests**), and privacy scanner from the repo root:
    ```powershell
    npm.cmd run check
    npm.cmd test

@@ -12,6 +12,15 @@ import {
   setAvatarState
 } from "./avatars.js";
 import { escapeAttr, escapeHtml, renderMarkdown } from "./markdown.js";
+import { createDiffDrawer } from "./diff-drawer.js";
+import {
+  filterRoomsByStatus,
+  createCommandPalette,
+  createDesktopNotifier
+} from "./command-palette.js";
+import { createRoomQueueStore, renderQueueTray as renderQueueTrayView } from "./room-queue.js";
+import { formatWorktreeBadgeText, openWorktreeModal } from "./worktree-panel.js";
+import { computeAttentionCount, createApprovalCenterPanel } from "./approval-center.js";
 import {
   appendConsole,
   applyHealthUi,
@@ -76,11 +85,74 @@ const UI_I18N = {
     themeDark: "深色",
     newRoom: "新建房间",
     roomsHead: "协作房间",
+    manageRooms: "整理",
+    archivedHead: "已归档",
+    archivedBanner: "此房间已归档",
+    unarchiveRoom: "恢复房间",
+    exportArchive: "导出存档",
     cwdLabel: "工作区目录",
     membersHead: "房间引擎",
     composerPlaceholder: "输入指令，用 @ 精准唤醒指定引擎…",
     sendLabel: "发送",
     composerHint: "Enter 发送 · Shift+Enter 换行 · @ 选择引擎",
+    toastDiff: "Diff 审查",
+    toastCmdk: "命令面板",
+    toastNotify: "桌面通知",
+    notifyOn: "已开启完工桌面通知",
+    notifyOff: "已关闭完工桌面通知",
+    notifyDenied: "浏览器未授予通知权限",
+    notifyUnsupported: "当前环境不支持桌面通知",
+    filterAll: "全部",
+    filterRunning: "运行中",
+    filterUnread: "未读",
+    filterPinned: "置顶",
+    filterEmpty: "没有符合条件的房间",
+    fork: "分叉",
+    forkTitle: "从这条消息分叉出新房间",
+    forkedToast: "已从该消息分叉新房间",
+    forkFailed: "分叉失败",
+    forkedFrom: "分叉自",
+    queueTitle: "待发队列",
+    queueQueued: "房间正在执行，已加入待发队列",
+    queueEmpty: "队列为空",
+    queuePaused: "已暂停",
+    queuePause: "暂停",
+    queueResume: "继续",
+    queueClear: "清空队列",
+    queueEdit: "编辑",
+    queueRemove: "移除",
+    queueSendNext: "发送下一条",
+    queuePill: (n) => `${n} 条`,
+    queueReply: (name) => `回复 ${name}`,
+    queueModeAct: "执行",
+    queueModePlan: "规划",
+    queueModeChat: "对话",
+    queueModePlain: "普通",
+    diffTitle: "Git 变更审查",
+    btnCmdkTitle: "命令面板 Ctrl+K",
+    btnNotifyTitle: "完工桌面通知开关",
+    btnDiffTitle: "Git 变更审查抽屉",
+    approvalTitle: "待办审批与自动化中心",
+    approvalLabel: "待办",
+    paletteApprovalTitle: "打开待办与自动化中心",
+    paletteApprovalSub: "审批、桌面收件箱积压、系统告警与定时自动化",
+    worktreeMerge: "合并归档",
+    worktreePillTitle: "查看或管理 Git Worktree",
+    worktreeMergeTitle: "合并分支并归档房间",
+    newRoomWorktreeLabel: "🌿 创建独立 Git Worktree（并行改代码不冲突）",
+    newRoomBranchLabel: "分支名称（留空自动生成）",
+    newRoomBranchPlaceholder: "例如 office/feat-login",
+    newRoomWorktreeFailed: "创建 Worktree 失败",
+    mentionAlias: "提及",
+    roomBadgeRunning: "运行中",
+    roomBadgeUnread: "未读",
+    roomBadgePinned: "置顶",
+    roomBusyUpdated: "运行状态已更新",
+    statusRunning: "执行中",
+    statusIdle: "空闲",
+    notifyNewRoom: (name) => `新房间「${name}」`,
+    notifyTaskDone: (name) => `房间「${name}」的任务已完成`,
+    notifyTaskFailed: (name) => `房间「${name}」的任务失败`,
     pluginsTitle: "插件与部署库",
     pluginsDesc: "管理本地桥接、额度守卫、中文补丁与 Happy 热配置。",
     refreshPlugins: "刷新状态",
@@ -137,11 +209,74 @@ const UI_I18N = {
     themeDark: "Dark",
     newRoom: "New Room",
     roomsHead: "Rooms",
+    manageRooms: "Clean up",
+    archivedHead: "Archived",
+    archivedBanner: "This room is archived",
+    unarchiveRoom: "Restore",
+    exportArchive: "Export MD",
     cwdLabel: "Workspace (cwd)",
     membersHead: "Room Engines",
     composerPlaceholder: "Type a message and @mention an engine…",
     sendLabel: "Send",
     composerHint: "Enter to send · Shift+Enter newline · @ to pick engine",
+    toastDiff: "Diff review",
+    toastCmdk: "Command palette",
+    toastNotify: "Desktop notifications",
+    notifyOn: "Completion desktop notifications on",
+    notifyOff: "Completion desktop notifications off",
+    notifyDenied: "Notification permission was not granted",
+    notifyUnsupported: "Desktop notifications are not supported here",
+    filterAll: "All",
+    filterRunning: "Running",
+    filterUnread: "Unread",
+    filterPinned: "Pinned",
+    filterEmpty: "No rooms match this filter",
+    fork: "Fork",
+    forkTitle: "Fork a new room from this message",
+    forkedToast: "Forked a new room from this message",
+    forkFailed: "Fork failed",
+    forkedFrom: "Forked from",
+    queueTitle: "Send queue",
+    queueQueued: "Room is busy — message added to the send queue",
+    queueEmpty: "Queue is empty",
+    queuePaused: "Paused",
+    queuePause: "Pause",
+    queueResume: "Resume",
+    queueClear: "Clear queue",
+    queueEdit: "Edit",
+    queueRemove: "Remove",
+    queueSendNext: "Send next",
+    queuePill: (n) => `${n} item${n === 1 ? "" : "s"}`,
+    queueReply: (name) => `Reply to ${name}`,
+    queueModeAct: "Act",
+    queueModePlan: "Plan",
+    queueModeChat: "Chat",
+    queueModePlain: "Plain",
+    diffTitle: "Git Diff Review",
+    btnCmdkTitle: "Command palette Ctrl+K",
+    btnNotifyTitle: "Toggle completion desktop notifications",
+    btnDiffTitle: "Git diff review drawer",
+    approvalTitle: "Approvals & Automation Center",
+    approvalLabel: "Inbox",
+    paletteApprovalTitle: "Open Approvals & Automation Center",
+    paletteApprovalSub: "Approvals, desktop inbox backlog, system alerts & scheduled automations",
+    worktreeMerge: "Merge & Archive",
+    worktreePillTitle: "View or manage Git worktree",
+    worktreeMergeTitle: "Merge branch and archive room",
+    newRoomWorktreeLabel: "🌿 Create an isolated Git worktree (parallel edits, no conflicts)",
+    newRoomBranchLabel: "Branch name (auto-generated when empty)",
+    newRoomBranchPlaceholder: "e.g. office/feat-login",
+    newRoomWorktreeFailed: "Failed to create worktree",
+    mentionAlias: "Mention",
+    roomBadgeRunning: "Running",
+    roomBadgeUnread: "Unread",
+    roomBadgePinned: "Pinned",
+    roomBusyUpdated: "Running state updated",
+    statusRunning: "Working",
+    statusIdle: "Idle",
+    notifyNewRoom: (name) => `New room “${name}”`,
+    notifyTaskDone: (name) => `Task finished in “${name}”`,
+    notifyTaskFailed: (name) => `Task failed in “${name}”`,
     pluginsTitle: "Plugins & Deploy Hub",
     pluginsDesc: "Detect, start/stop local bridges, apply patches, and hot-edit Happy config.",
     refreshPlugins: "Refresh",
@@ -182,6 +317,9 @@ const api = createApiClient();
 const state = {
   activeTab: "command",
   rooms: [],
+  archivedRooms: [],
+  archivedExpanded: false,
+  roomPolicy: null,
   activeRoomId: null,
   messages: [],
   optimistic: [],
@@ -197,6 +335,10 @@ const state = {
   updateToastShown: false,
   pluginUpdates: null,
   unreadRooms: new Set(),
+  runningRoomIds: new Set(),
+  attentionRoomIds: new Set(),
+  sendingRooms: new Set(),
+  roomFilter: "all",
   plugins: [],
   happyConfig: null,
   mentionMenu: {
@@ -215,6 +357,12 @@ let currentThemeMode = "light";
 let currentLang = "zh";
 let currentRailMode = "auto";
 let currentDispatchMode = "act";
+let roomQueue = null;
+let diffDrawer = null;
+let approvalPanel = null;
+let commandPalette = null;
+let desktopNotifier = null;
+let queuedDispatchRunning = false;
 
 function readSavedDispatchMode() {
   try {
@@ -356,10 +504,17 @@ function applyLang(lang, persist = true) {
   setSpan('#theme-switch [data-theme-mode="paper"] span', dict.themePaper);
   setSpan('#theme-switch [data-theme-mode="system"] span', dict.themeSystem);
   setSpan('#theme-switch [data-theme-mode="dark"] span', dict.themeDark);
-  setSpan(".room-list-head span:first-child", dict.roomsHead);
+  setSpan(".room-list-head-left span:first-child", dict.roomsHead);
+  setSpan("#btn-room-manage", dict.manageRooms);
+  setSpan(".archived-label", dict.archivedHead);
+  setSpan("#btn-unarchive-current", dict.unarchiveRoom);
+  setSpan("#btn-export-current", dict.exportArchive);
   setSpan('label[for="room-cwd"]', dict.cwdLabel);
   setSpan(".block-title span:first-child", dict.membersHead);
   setSpan("#btn-send-label", dict.sendLabel);
+  setSpan('#dispatch-mode-switch [data-dispatch-mode="act"] span', currentLang === "en" ? "Act" : "执行");
+  setSpan('#dispatch-mode-switch [data-dispatch-mode="plan"] span', currentLang === "en" ? "Plan" : "规划");
+  setSpan('#dispatch-mode-switch [data-dispatch-mode="chat"] span', currentLang === "en" ? "Chat" : "对话");
   setSpan(".plugins-head h2", dict.pluginsTitle);
   setSpan(".plugins-head p", dict.pluginsDesc);
   setSpan("#btn-refresh-plugins", dict.refreshPlugins);
@@ -367,6 +522,28 @@ function applyLang(lang, persist = true) {
   setSpan("#btn-save-happy", dict.saveHappy);
   setSpan("#btn-launch-all span", dict.launchAll);
   setSpan("#btn-lang", dict.langToggle);
+  setSpan("#btn-diff-drawer .header-tool-label", dict.diffTitle);
+  setSpan("#btn-approval-center .approval-label", dict.approvalLabel);
+  setSpan("#btn-worktree-merge", dict.worktreeMerge);
+
+  const setTitle = (sel, title) => {
+    const el = document.querySelector(sel);
+    if (el) el.setAttribute("title", title);
+  };
+  setTitle("#btn-cmdk", dict.btnCmdkTitle);
+  setTitle("#btn-notify-toggle", dict.btnNotifyTitle);
+  setTitle("#btn-diff-drawer", dict.btnDiffTitle);
+  setTitle("#btn-approval-center", dict.approvalTitle);
+  setTitle("#btn-worktree-merge", dict.worktreeMergeTitle);
+  setTitle("#room-worktree-pill", dict.worktreePillTitle);
+
+  document.querySelectorAll("#room-filter-bar .room-filter-chip").forEach((chip) => {
+    const key = `filter${String(chip.dataset.roomFilter || "all")
+      .charAt(0)
+      .toUpperCase()}${String(chip.dataset.roomFilter || "all").slice(1)}`;
+    const label = chip.querySelector(".room-filter-label");
+    if (label && dict[key]) label.textContent = dict[key];
+  });
 
   const newRoomBtn = document.getElementById("btn-new-room");
   if (newRoomBtn) {
@@ -399,8 +576,30 @@ function applyLang(lang, persist = true) {
   renderStatusMascots();
   updateCommanderBadge();
   renderRoomList();
+  renderArchivedList();
   renderRoomDetails();
   renderTimeline();
+  renderQueueTray();
+  diffDrawer?.setLang(currentLang);
+  try {
+    commandPalette?.destroy();
+  } catch {
+    // ignore
+  }
+  commandPalette = createCommandPalette({
+    getState: buildPaletteState,
+    onSelectRoom: (roomId) => {
+      if (roomId) void selectRoom(roomId);
+      commandPalette?.close();
+    },
+    onQuickMention: (alias) => {
+      insertMentionAlias(alias);
+      commandPalette?.close();
+    },
+    onRunAction: (actionId) => runPaletteAction(actionId),
+    getLang: () => currentLang
+  });
+  refreshFilterCounts();
   if (state.healthSnapshot) applyHealthUi(state.healthSnapshot, state.agentSnapshot, currentLang);
   updateComposerHint();
 }
@@ -452,7 +651,451 @@ function applyTheme(mode, persist = true) {
 }
 
 function activeRoom() {
-  return state.rooms.find((r) => r.id === state.activeRoomId) || null;
+  return (
+    state.rooms.find((r) => r.id === state.activeRoomId) ||
+    state.archivedRooms.find((r) => r.id === state.activeRoomId) ||
+    null
+  );
+}
+
+/* --------------------------------------------------------------------------
+   P1B integration: busy rooms, attention, desktop notify, send queue
+   -------------------------------------------------------------------------- */
+function syncBusyRoomIds(ids) {
+  const next = new Set(Array.isArray(ids) ? ids.filter(Boolean) : []);
+  for (const id of state.runningRoomIds) {
+    if (!next.has(id)) {
+      if (id !== state.activeRoomId) state.attentionRoomIds.add(id);
+      queuedDispatchRunning = false;
+      tryDrainRoomQueue(id);
+    }
+  }
+  state.runningRoomIds = next;
+  if (state.activeRoomId && next.has(state.activeRoomId)) state.attentionRoomIds.delete(state.activeRoomId);
+  renderRoomList();
+  refreshFilterCounts();
+  const room = activeRoom();
+  if (room && diffDrawer?.isOpen()) void diffDrawer.refresh();
+}
+
+function refreshFilterCounts() {
+  const counts = filterRoomsByStatus(state.rooms, {
+    filter: "all",
+    runningRoomIds: state.runningRoomIds,
+    unreadRoomIds: state.unreadRooms
+  });
+  const byFilter = {
+    all: counts.length,
+    running: filterRoomsByStatus(state.rooms, {
+      filter: "running",
+      runningRoomIds: state.runningRoomIds,
+      unreadRoomIds: state.unreadRooms
+    }).length,
+    unread: filterRoomsByStatus(state.rooms, {
+      filter: "unread",
+      runningRoomIds: state.runningRoomIds,
+      unreadRoomIds: state.unreadRooms
+    }).length,
+    pinned: filterRoomsByStatus(state.rooms, {
+      filter: "pinned",
+      runningRoomIds: state.runningRoomIds,
+      unreadRoomIds: state.unreadRooms
+    }).length
+  };
+  document.querySelectorAll("#room-filter-bar [data-filter-count]").forEach((el) => {
+    const key = el.dataset.filterCount;
+    if (key in byFilter) el.textContent = String(byFilter[key]);
+  });
+  document.querySelectorAll("#room-filter-bar .room-filter-chip").forEach((chip) => {
+    const active = chip.dataset.roomFilter === state.roomFilter;
+    chip.classList.toggle("is-active", active);
+    chip.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+}
+
+function pageHiddenOrUnfocused() {
+  try {
+    if (document.visibilityState === "hidden") return true;
+    if (typeof document.hasFocus === "function" && !document.hasFocus()) return true;
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+function activeRoomHasPendingAgent(roomId) {
+  return state.messages.some((m) => m.status === "pending") ||
+    state.optimistic.some((m) => m.roomId === roomId && m.role === "agent" && m.status === "pending");
+}
+
+function notifyTaskFinished(roomId, roomName, failed = false) {
+  if (!desktopNotifier || typeof desktopNotifier.notifyCompletion !== "function") return;
+  const name = roomName || state.rooms.find((r) => r.id === roomId)?.name || "";
+  try {
+    desktopNotifier.notifyCompletion({
+      roomId,
+      roomName: name,
+      title: failed ? UI_I18N[currentLang].notifyTaskFailed(name) : UI_I18N[currentLang].notifyTaskDone(name)
+    });
+  } catch {
+    // never break SSE path on notification errors
+  }
+}
+
+function renderQueueTray() {
+  const container = document.getElementById("queue-tray");
+  if (!container || !roomQueue) return;
+  const roomId = state.activeRoomId;
+  const items = roomId ? roomQueue.list(roomId) : [];
+  const paused = roomId ? roomQueue.isPaused(roomId) : false;
+  if (!roomId || (items.length === 0 && !paused)) {
+    container.hidden = true;
+    container.textContent = "";
+    return;
+  }
+  container.hidden = false;
+  renderQueueTrayView({
+    container,
+    items,
+    paused,
+    lang: currentLang,
+    onRemove: (item) => {
+      const itemId = item?.id || item;
+      if (!itemId) return;
+      roomQueue.remove(roomId, itemId);
+      renderQueueTray();
+    },
+    onEdit: (item) => {
+      const itemId = item?.id || item;
+      const popped = itemId ? roomQueue.popForEdit(roomId, itemId) : null;
+      if (popped) {
+        const input = document.getElementById("composer-input");
+        if (input) {
+          input.value = popped.content || "";
+          autoResizeInput();
+          updateComposerHint();
+          input.focus();
+        }
+        if (popped.replyToId) {
+          state.replyTo = { id: popped.replyToId, author: popped.replyToAuthor || "" };
+        }
+      }
+      renderQueueTray();
+    },
+    onTogglePause: (next) => {
+      roomQueue.setPaused(roomId, next !== false);
+      renderQueueTray();
+      if (!roomQueue.isPaused(roomId)) {
+        queuedDispatchRunning = false;
+        tryDrainRoomQueue(roomId);
+      }
+    },
+    onClear: () => {
+      roomQueue.clear(roomId);
+      renderQueueTray();
+    }
+  });
+}
+
+function tryDrainRoomQueue(roomId) {
+  if (!roomId || !roomQueue || queuedDispatchRunning) return;
+  if (state.runningRoomIds.has(roomId) || state.sendingRooms.has(roomId)) return;
+  if (roomQueue.count(roomId) === 0) return;
+  if (roomQueue.isPaused(roomId)) return;
+  if (!state.rooms.some((r) => r.id === roomId)) return;
+  queuedDispatchRunning = true;
+  void (async () => {
+    try {
+      if (state.activeRoomId !== roomId) await selectRoom(roomId);
+      if (activeRoomHasPendingAgent(roomId)) return;
+      const next = roomQueue.shiftNext(roomId);
+      if (!next) return;
+      renderQueueTray();
+      await dispatchQueuedMessage(roomId, next);
+    } catch {
+      // ignore
+    } finally {
+      queuedDispatchRunning = false;
+    }
+  })();
+}
+
+async function dispatchQueuedMessage(roomId, item) {
+  const room = state.rooms.find((r) => r.id === roomId);
+  if (!room) return;
+  state.sendingRooms.add(roomId);
+  try {
+    await api(`/api/rooms/${encodeURIComponent(roomId)}/send`, {
+      method: "POST",
+      body: {
+        content: item.content,
+        mode: item.mode || currentDispatchMode,
+        ...(item.replyToId ? { replyToId: item.replyToId } : {})
+      }
+    });
+    if (state.activeRoomId === roomId) {
+      try {
+        state.messages = await api(`/api/rooms/${encodeURIComponent(roomId)}/messages`);
+        renderTimeline();
+      } catch {
+        // ignore
+      }
+    }
+    void refreshRooms(state.activeRoomId);
+  } catch (err) {
+    showToast(
+      currentLang === "en" ? `Queued send failed: ${err.message}` : `队列发送失败：${err.message}`,
+      "error"
+    );
+  } finally {
+    state.sendingRooms.delete(roomId);
+    renderQueueTray();
+    setTimeout(() => tryDrainRoomQueue(roomId), 80);
+  }
+}
+
+function buildPaletteState() {
+  const decorate = (room, archived) => ({
+    ...room,
+    running: !archived && state.runningRoomIds.has(room.id),
+    unread: !archived && state.unreadRooms.has(room.id)
+  });
+  return {
+    activeRooms: state.rooms.map((r) => decorate(r, false)),
+    archivedRooms: state.archivedRooms.map((r) => decorate(r, true)),
+    engines: ENGINES.map((engine) => ({
+      id: engine.id,
+      nameEn: engine.nameEn,
+      aliases: engine.aliases || [`@${engine.id}`],
+      short: engine.short,
+      role: engine.role,
+      name: engineDisplay(engine, currentLang).name
+    })),
+    actions: [
+      {
+        id: "open-approval-center",
+        title: UI_I18N[currentLang].paletteApprovalTitle,
+        subtitle: UI_I18N[currentLang].paletteApprovalSub,
+        badge: "P2"
+      },
+      {
+        id: "toggle-diff-drawer",
+        title: UI_I18N[currentLang].btnDiffTitle,
+        subtitle: "",
+        badge: "Diff"
+      }
+    ]
+  };
+}
+
+function runPaletteAction(actionId, action) {
+  commandPalette?.close();
+  if (actionId === "open-approval-center" || action?.id === "open-approval-center") {
+    approvalPanel?.open();
+    return;
+  }
+  if (actionId === "new-room") {
+    openNewRoomModal();
+    return;
+  }
+  if (actionId === "refresh-rooms") {
+    void refreshRooms(state.activeRoomId);
+    return;
+  }
+  if (actionId === "toggle-notify") {
+    toggleNotify();
+    return;
+  }
+  if (actionId === "toggle-diff-drawer" || action?.id === "toggle-diff-drawer") {
+    toggleDiffDrawer();
+  }
+}
+
+function syncDiffDrawerShellState(open) {
+  const grid = document.querySelector(".command-grid");
+  const drawerEl = document.getElementById("diff-drawer");
+  const btn = document.getElementById("btn-diff-drawer");
+  if (drawerEl) drawerEl.hidden = !open;
+  grid?.classList.toggle("has-diff-drawer", open);
+  if (btn) {
+    btn.classList.toggle("is-active", open);
+    btn.setAttribute("aria-pressed", open ? "true" : "false");
+  }
+}
+
+function toggleDiffDrawer() {
+  if (!diffDrawer) return;
+  diffDrawer.toggle();
+  syncDiffDrawerShellState(diffDrawer.isOpen());
+}
+
+function toggleNotify() {
+  if (!desktopNotifier) return;
+  const next = !desktopNotifier.isEnabled();
+  desktopNotifier.setEnabled(next);
+  const btn = document.getElementById("btn-notify-toggle");
+  if (btn) {
+    btn.classList.toggle("is-active", next);
+    btn.setAttribute("aria-pressed", next ? "true" : "false");
+  }
+  const dict = UI_I18N[currentLang];
+  if (!next) {
+    showToast(dict.notifyOff, "ok", 1800);
+    return;
+  }
+  let permission = "default";
+  try {
+    permission = desktopNotifier.requestPermission();
+  } catch {
+    permission = "default";
+  }
+  Promise.resolve(permission)
+    .then((res) => {
+      if (res === "denied") showToast(dict.notifyDenied, "warn");
+      else if (res === "unsupported") showToast(dict.notifyUnsupported, "warn");
+      else showToast(dict.notifyOn, "ok", 1800);
+    })
+    .catch(() => showToast(dict.notifyOn, "ok", 1800));
+}
+
+function initP1Controllers() {
+  if (!roomQueue) roomQueue = createRoomQueueStore({ maxPerRoom: 10 });
+  if (!desktopNotifier) {
+    desktopNotifier = createDesktopNotifier({
+      getLang: () => currentLang,
+      onClickRoom: (roomId) => {
+        if (roomId) void selectRoom(roomId);
+      }
+    });
+  }
+  const drawerEl = document.getElementById("diff-drawer");
+  if (!diffDrawer && drawerEl) {
+    diffDrawer = createDiffDrawer({
+      container: drawerEl,
+      api,
+      getActiveRoom: () => activeRoom(),
+      getLang: () => currentLang,
+      onInsertReviewPrompt: (text) => {
+        const input = document.getElementById("composer-input");
+        if (!input) return;
+        input.value = `${(input.value || "").trim()} ${text}`.trim();
+        autoResizeInput();
+        updateComposerHint();
+        input.focus();
+      },
+      onToast: (message, kind) => showToast(message, kind === "success" ? "ok" : kind === "error" ? "error" : "info"),
+      onClose: () => syncDiffDrawerShellState(false)
+    });
+  }
+
+  const btnDiff = document.getElementById("btn-diff-drawer");
+  if (btnDiff) {
+    const open = Boolean(diffDrawer?.isOpen());
+    btnDiff.classList.toggle("is-active", open);
+    btnDiff.setAttribute("aria-pressed", open ? "true" : "false");
+    btnDiff.addEventListener("click", toggleDiffDrawer);
+  }
+  const btnNotify = document.getElementById("btn-notify-toggle");
+  if (btnNotify) {
+    const on = Boolean(desktopNotifier?.isEnabled());
+    btnNotify.classList.toggle("is-active", on);
+    btnNotify.setAttribute("aria-pressed", on ? "true" : "false");
+    btnNotify.addEventListener("click", toggleNotify);
+  }
+  const drawerElRef = document.getElementById("diff-drawer");
+  if (drawerElRef) drawerElRef.hidden = !diffDrawer?.isOpen();
+}
+
+/* --------------------------------------------------------------------------
+   P2 Wave 2I-B integration: worktree panel + unified approval center
+   -------------------------------------------------------------------------- */
+function updateApprovalBadge(snapshot) {
+  const badge = document.getElementById("approval-badge");
+  if (!badge) return;
+  let count = 0;
+  try {
+    count = computeAttentionCount(snapshot);
+  } catch {
+    count = 0;
+  }
+  const total = Number.isFinite(Number(count)) ? Math.max(0, Math.trunc(Number(count))) : 0;
+  badge.textContent = String(total);
+  badge.hidden = total === 0;
+  badge.classList.toggle("has-items", total > 0);
+}
+
+function initP2Controllers() {
+  if (!approvalPanel) {
+    approvalPanel = createApprovalCenterPanel({
+      api,
+      openModal,
+      closeModal,
+      onSelectRoom: (roomId) => {
+        switchTab("command");
+        if (roomId) void selectRoom(roomId);
+      },
+      onToast: (message, kind) => showToast(message, kind === "success" ? "ok" : kind || "info"),
+      getLang: () => currentLang,
+      getRooms: () => state.rooms
+    });
+  }
+
+  const btnApproval = document.getElementById("btn-approval-center");
+  if (btnApproval) {
+    btnApproval.addEventListener("click", () => {
+      if (!approvalPanel) return;
+      if (approvalPanel.isOpen()) approvalPanel.close();
+      else approvalPanel.open();
+    });
+  }
+
+  const openCurrentWorktree = () => {
+    const room = activeRoom();
+    if (!room) return;
+    void openWorktreeModal({
+      room,
+      api,
+      openModal,
+      closeModal,
+      onToast: showToast,
+      onRoomChanged: async () => {
+        await refreshRooms(state.activeRoomId);
+        if (state.activeRoomId) await selectRoom(state.activeRoomId);
+      },
+      getLang: () => currentLang
+    });
+  };
+  document.getElementById("room-worktree-pill")?.addEventListener("click", openCurrentWorktree);
+  document.getElementById("btn-worktree-merge")?.addEventListener("click", openCurrentWorktree);
+}
+
+function formatRelativeRoomTime(iso, lang = currentLang) {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return lang === "en" ? "now" : "刚刚";
+  if (diffSec < 3600) {
+    const mins = Math.floor(diffSec / 60);
+    return lang === "en" ? `${mins}m` : `${mins}分前`;
+  }
+  const d = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) {
+    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday =
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
+  if (isYesterday) return lang === "en" ? "1d" : "昨天";
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 function liveStateOf(engineId) {
@@ -837,18 +1480,35 @@ function connectSse() {
         }
       } else if (data?.type === "room_list") {
         void refreshRooms(state.activeRoomId);
+      } else if (data?.type === "approval_center") {
+        approvalPanel?.applySnapshot(data);
+        updateApprovalBadge(data);
         if (data.action === "created" && data.source && data.source !== "ui" && data.room?.name) {
           state.unreadRooms.add(data.roomId);
-          showToast(
-            currentLang === "en"
-              ? `New task room opened by ${data.source}: ${data.room.name}`
-              : `🆕 ${data.source} 新开任务房间：「${data.room.name}」`,
-            "ok",
-            3600
-          );
+          if (data.source === "fork") {
+            showToast(
+              currentLang === "en"
+                ? `Forked room created: ${data.room.name}`
+                : `⑂ 已分叉房间：「${data.room.name}」`,
+              "ok",
+              3200
+            );
+          } else {
+            showToast(
+              currentLang === "en"
+                ? `New task room opened by ${data.source}: ${data.room.name}`
+                : `🆕 ${data.source} 新开任务房间：「${data.room.name}」`,
+              "ok",
+              3600
+            );
+          }
         }
+      } else if (data?.type === "room_busy") {
+        syncBusyRoomIds(data.busyRoomIds);
       } else if (data?.type === "room_message" && data.message) {
         const msg = data.message;
+        const isCurrentRoom = data.roomId === state.activeRoomId;
+        const terminal = msg.role === "agent" && (msg.status === "completed" || msg.status === "error" || msg.status === "blocked");
         if (data.roomId === state.activeRoomId) {
           // Drop matching optimistic placeholders once real server message arrives
           if (msg.role === "user") {
@@ -866,7 +1526,23 @@ function connectSse() {
           renderTimeline();
         } else {
           state.unreadRooms.add(data.roomId);
+          if (terminal) {
+            state.attentionRoomIds.add(data.roomId);
+            notifyTaskFinished(data.roomId, data.roomName, msg.status !== "completed");
+          }
           renderRoomList();
+        }
+        if (terminal && (isCurrentRoom && pageHiddenOrUnfocused())) {
+          notifyTaskFinished(data.roomId, data.roomName, msg.status !== "completed");
+        }
+        if (terminal) {
+          if (!isCurrentRoom) {
+            // non-active room finished: refresh list to drop running ring
+            refreshFilterCounts();
+          }
+          // a room just became idle: normalize busy set & try to drain queued messages
+          state.runningRoomIds.delete(data.roomId);
+          tryDrainRoomQueue(data.roomId);
         }
         // Notify operator when an external main agent dispatches visibly
         if (data.op === "append" && msg.role === "user" && msg.sender && msg.sender !== "user") {
@@ -881,6 +1557,7 @@ function connectSse() {
           );
         }
         void refreshRooms(state.activeRoomId);
+        if (terminal || msg.status === "pending") refreshFilterCounts();
       }
     } catch {
       // ignore
@@ -890,6 +1567,7 @@ function connectSse() {
   eventSource.addEventListener("agent_state", handlePayload);
   eventSource.addEventListener("room_list", handlePayload);
   eventSource.addEventListener("room_message", handlePayload);
+  eventSource.addEventListener("room_busy", handlePayload);
   eventSource.onmessage = handlePayload;
 }
 
@@ -902,20 +1580,54 @@ function renderRoomList() {
   if (count) count.textContent = String(state.rooms.length);
   if (!list) return;
 
-  list.innerHTML = state.rooms
+  const dict = UI_I18N[currentLang];
+  const visibleRooms = filterRoomsByStatus(state.rooms, {
+    filter: state.roomFilter,
+    runningRoomIds: state.runningRoomIds,
+    unreadRoomIds: state.unreadRooms
+  });
+
+  if (visibleRooms.length === 0) {
+    const emptyLabel = state.roomFilter === "all" ? escapeHtml(dict.filterEmpty) : escapeHtml(dict.filterEmpty);
+    list.innerHTML = `<li class="room-empty muted" style="list-style:none;padding:14px 8px;text-align:center;font-size:11px;opacity:.7;">${emptyLabel}</li>`;
+    refreshFilterCounts();
+    return;
+  }
+
+  list.innerHTML = visibleRooms
     .map((room) => {
       const active = room.id === state.activeRoomId;
       if (active) state.unreadRooms.delete(room.id);
       const unread = !active && state.unreadRooms.has(room.id);
+      const pinned = Boolean(room.pinned);
+      const running = state.runningRoomIds.has(room.id);
+      const attention = !active && state.attentionRoomIds.has(room.id);
+      const isDefault = Boolean(room.isDefault);
       const rawClean = String(room.name || "").replace(/^🧭\s*/, "");
       const cleanName = currentLang === "en" && rawClean === "主调度室" ? "Main Command Room" : rawClean;
+      const activityIso = room.lastActivityAt || room.updatedAt || room.createdAt;
+      const relTime = formatRelativeRoomTime(activityIso, currentLang);
+      const tip = `${cleanName} · ${room.messageCount ?? 0} ${currentLang === "en" ? "msgs" : "条消息"}${relTime ? ` · ${relTime}` : ""}${room.cwd ? `\n${room.cwd}` : ""}`;
+      const pinTitle = pinned
+        ? (currentLang === "en" ? "Unpin" : "取消置顶")
+        : (currentLang === "en" ? "Pin" : "置顶");
+      const archTitle = currentLang === "en" ? "Archive" : "归档";
+      const renameTitle = currentLang === "en" ? "Rename" : "重命名";
+      const deleteTitle = currentLang === "en" ? "Delete" : "删除";
       return (
-        `<li class="room-item${active ? " is-active" : ""}${unread ? " has-unread" : ""}" data-room-id="${escapeAttr(room.id)}">` +
-        `<span class="room-item-name" title="${escapeAttr(cleanName)}">${unread ? '<i class="room-unread-dot"></i>' : ""}${escapeHtml(cleanName)}</span>` +
-        `<span class="room-item-meta">${escapeHtml(String(room.messageCount ?? 0))}</span>` +
+        `<li class="room-item${active ? " is-active" : ""}${unread ? " has-unread" : ""}${pinned ? " is-pinned" : ""}${running ? " is-running" : ""}${attention ? " needs-attention" : ""}" data-room-id="${escapeAttr(room.id)}" title="${escapeAttr(tip)}">` +
+        (pinned ? `<span class="room-item-pin" aria-hidden="true">📌</span>` : "") +
+        `<span class="room-item-name">${unread ? '<i class="room-unread-dot"></i>' : ""}${escapeHtml(cleanName)}</span>` +
+        `<span class="room-item-time">${escapeHtml(relTime || String(room.messageCount ?? 0))}</span>` +
         `<span class="room-item-actions">` +
-        `<button class="icon-btn" type="button" data-room-rename="${escapeAttr(room.id)}" title="重命名">✎</button>` +
-        `<button class="icon-btn" type="button" data-room-delete="${escapeAttr(room.id)}" title="删除">×</button>` +
+        (!isDefault
+          ? `<button class="icon-btn${pinned ? " is-pinned" : ""}" type="button" data-room-pin="${escapeAttr(room.id)}" title="${escapeAttr(pinTitle)}">📌</button>` +
+            `<button class="icon-btn" type="button" data-room-archive="${escapeAttr(room.id)}" title="${escapeAttr(archTitle)}">📦</button>`
+          : "") +
+        `<button class="icon-btn" type="button" data-room-rename="${escapeAttr(room.id)}" title="${escapeAttr(renameTitle)}">✎</button>` +
+        (!isDefault
+          ? `<button class="icon-btn" type="button" data-room-delete="${escapeAttr(room.id)}" title="${escapeAttr(deleteTitle)}">×</button>`
+          : "") +
         `</span>` +
         `</li>`
       );
@@ -924,8 +1636,22 @@ function renderRoomList() {
 
   list.querySelectorAll(".room-item").forEach((item) => {
     item.addEventListener("click", (event) => {
-      if (event.target.closest("[data-room-rename], [data-room-delete]")) return;
+      if (event.target.closest("[data-room-pin], [data-room-archive], [data-room-rename], [data-room-delete]")) return;
       void selectRoom(item.dataset.roomId);
+    });
+  });
+
+  list.querySelectorAll("[data-room-pin]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void toggleRoomPin(btn.dataset.roomPin);
+    });
+  });
+
+  list.querySelectorAll("[data-room-archive]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void archiveRoom(btn.dataset.roomArchive);
     });
   });
 
@@ -942,29 +1668,160 @@ function renderRoomList() {
       openDeleteRoomModal(btn.dataset.roomDelete);
     });
   });
+  refreshFilterCounts();
+}
+
+function renderArchivedList() {
+  const block = document.getElementById("archived-block");
+  const count = document.getElementById("archived-count");
+  const toggle = document.getElementById("btn-toggle-archived");
+  const list = document.getElementById("archived-room-list");
+  if (!block || !list) return;
+
+  if (state.archivedRooms.length === 0) {
+    block.hidden = true;
+    list.innerHTML = "";
+    return;
+  }
+  block.hidden = false;
+  if (count) count.textContent = String(state.archivedRooms.length);
+  if (toggle) toggle.setAttribute("aria-expanded", state.archivedExpanded ? "true" : "false");
+  list.hidden = !state.archivedExpanded;
+
+  if (!state.archivedExpanded) return;
+
+  list.innerHTML = state.archivedRooms
+    .map((room) => {
+      const active = room.id === state.activeRoomId;
+      const cleanName = String(room.name || "").replace(/^🧭\s*/, "");
+      const archDate = formatRelativeRoomTime(room.archivedAt || room.lastActivityAt, currentLang);
+      const restoreTitle = currentLang === "en" ? "Restore" : "恢复";
+      const exportTitle = currentLang === "en" ? "Export Markdown" : "导出 Markdown";
+      const deleteTitle = currentLang === "en" ? "Delete permanently" : "永久删除";
+      return (
+        `<li class="room-item is-archived${active ? " is-active" : ""}" data-room-id="${escapeAttr(room.id)}" title="${escapeAttr(`${cleanName}\n${room.messageCount ?? 0} 条消息`)}">` +
+        `<span class="room-item-name">${escapeHtml(cleanName)}</span>` +
+        `<span class="room-item-time">${escapeHtml(archDate)}</span>` +
+        `<span class="room-item-actions">` +
+        `<button class="icon-btn" type="button" data-room-unarchive="${escapeAttr(room.id)}" title="${escapeAttr(restoreTitle)}">↩</button>` +
+        `<button class="icon-btn" type="button" data-room-export="${escapeAttr(room.id)}" title="${escapeAttr(exportTitle)}">⬇</button>` +
+        `<button class="icon-btn" type="button" data-room-delete="${escapeAttr(room.id)}" title="${escapeAttr(deleteTitle)}">×</button>` +
+        `</span>` +
+        `</li>`
+      );
+    })
+    .join("");
+
+  list.querySelectorAll(".room-item").forEach((item) => {
+    item.addEventListener("click", (event) => {
+      if (event.target.closest("[data-room-unarchive], [data-room-export], [data-room-delete]")) return;
+      void selectRoom(item.dataset.roomId);
+    });
+  });
+
+  list.querySelectorAll("[data-room-unarchive]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void unarchiveRoom(btn.dataset.roomUnarchive);
+    });
+  });
+
+  list.querySelectorAll("[data-room-export]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      void exportRoomArchive(btn.dataset.roomExport);
+    });
+  });
+
+  list.querySelectorAll("[data-room-delete]").forEach((btn) => {
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      openDeleteRoomModal(btn.dataset.roomDelete);
+    });
+  });
 }
 
 function renderRoomDetails() {
   const room = activeRoom();
   const nameEl = document.getElementById("room-name");
+  const forkEl = document.getElementById("room-fork-tag");
+  const worktreePillEl = document.getElementById("room-worktree-pill");
+  const worktreeMergeEl = document.getElementById("btn-worktree-merge");
   const cwdEl = document.getElementById("room-cwd");
   const countEl = document.getElementById("member-count");
   const pillsEl = document.getElementById("member-pills");
   const stripEl = document.getElementById("member-strip");
   const quickEl = document.getElementById("quick-mentions");
 
+  const banner = document.getElementById("archived-banner");
+  const bannerText = document.getElementById("archived-banner-text");
   if (!room) {
     if (nameEl) nameEl.textContent = "新建房间开始协作";
+    if (forkEl) forkEl.hidden = true;
+    if (worktreePillEl) worktreePillEl.hidden = true;
+    if (worktreeMergeEl) worktreeMergeEl.hidden = true;
     if (cwdEl) cwdEl.value = "";
     if (countEl) countEl.textContent = `0/${ENGINES.length}`;
     if (pillsEl) pillsEl.innerHTML = "";
     if (stripEl) stripEl.innerHTML = "";
     if (quickEl) quickEl.innerHTML = "";
+    if (banner) banner.hidden = true;
     return;
+  }
+
+  if (banner) {
+    if (room.archived) {
+      const when = room.archivedAt ? formatRelativeRoomTime(room.archivedAt, currentLang) : "";
+      if (bannerText) {
+        bannerText.textContent =
+          `📦 ${UI_I18N[currentLang].archivedBanner}` +
+          (when ? ` · ${when}` : "") +
+          (room.archiveReason ? ` (${room.archiveReason})` : "");
+      }
+      banner.hidden = false;
+    } else {
+      banner.hidden = true;
+    }
   }
 
   const rawRoomName = String(room.name || "").replace(/^🧭\s*/, "");
   if (nameEl) nameEl.textContent = currentLang === "en" && rawRoomName === "主调度室" ? "Main Command Room" : rawRoomName;
+  if (forkEl) {
+    const sourceName = room.forkedFrom?.roomName;
+    if (sourceName) {
+      forkEl.textContent =
+        currentLang === "en" ? `↳ ${UI_I18N.en.forkedFrom} ${sourceName}` : `↳ ${UI_I18N.zh.forkedFrom} ${sourceName}`;
+      forkEl.hidden = false;
+    } else {
+      forkEl.hidden = true;
+      forkEl.textContent = "";
+    }
+  }
+  if (worktreePillEl) {
+    const worktree = room.worktree;
+    if (worktree?.status === "active") {
+      const badgeText = formatWorktreeBadgeText(worktree, null, currentLang);
+      if (badgeText) {
+        worktreePillEl.textContent = badgeText;
+        worktreePillEl.hidden = false;
+      } else {
+        worktreePillEl.hidden = true;
+        worktreePillEl.textContent = "";
+      }
+    } else {
+      worktreePillEl.hidden = true;
+      worktreePillEl.textContent = "";
+    }
+  }
+  if (worktreeMergeEl) {
+    worktreeMergeEl.hidden = room.worktree?.status !== "active";
+    if (!worktreeMergeEl.hidden) {
+      const dict = UI_I18N[currentLang];
+      worktreeMergeEl.textContent = dict.worktreeMerge;
+      worktreeMergeEl.title = dict.worktreeMergeTitle;
+      if (worktreePillEl && !worktreePillEl.hidden) worktreePillEl.title = dict.worktreePillTitle;
+    }
+  }
   if (cwdEl && document.activeElement !== cwdEl) cwdEl.value = room.cwd || "";
   if (countEl) countEl.textContent = `${room.members.length}/${ENGINES.length}`;
 
@@ -1184,6 +2041,7 @@ function renderTimeline() {
         ? `<div class="msg-actions">` +
           `<button class="msg-action" type="button" data-msg-action="quote" data-msg-id="${escapeAttr(msg.id)}">${currentLang === "en" ? "Quote" : "引用回复"}</button>` +
           `<button class="msg-action" type="button" data-msg-action="copy" data-msg-id="${escapeAttr(msg.id)}">${currentLang === "en" ? "Copy" : "复制"}</button>` +
+          `<button class="msg-action" type="button" data-msg-action="fork" data-msg-id="${escapeAttr(msg.id)}" title="${escapeAttr(currentLang === "en" ? "Fork a new room from this message" : "从这条消息分叉出新房间")}">${currentLang === "en" ? "Fork" : "分叉"}</button>` +
           `</div>`
         : "";
 
@@ -1213,22 +2071,245 @@ function renderTimeline() {
 }
 
 async function refreshRooms(preferredId = null) {
-  state.rooms = await api("/api/rooms");
+  const all = await api("/api/rooms?includeArchived=1");
+  state.rooms = all.filter((r) => !r.archived);
+  state.archivedRooms = all.filter((r) => r.archived);
   const keepId = preferredId || state.activeRoomId;
-  if (keepId && state.rooms.some((r) => r.id === keepId)) {
+  const exists =
+    keepId &&
+    (state.rooms.some((r) => r.id === keepId) || state.archivedRooms.some((r) => r.id === keepId));
+  if (exists) {
     state.activeRoomId = keepId;
   } else {
-    state.activeRoomId = state.rooms[0]?.id || null;
+    state.activeRoomId = state.rooms[0]?.id || state.archivedRooms[0]?.id || null;
   }
   renderRoomList();
+  renderArchivedList();
   renderRoomDetails();
+  renderQueueTray();
+  refreshFilterCounts();
+}
+
+async function toggleRoomPin(roomId) {
+  const room = state.rooms.find((r) => r.id === roomId);
+  if (!room) return;
+  try {
+    await api(`/api/rooms/${encodeURIComponent(roomId)}`, {
+      method: "PATCH",
+      body: { pinned: !room.pinned }
+    });
+    await refreshRooms(state.activeRoomId);
+    showToast(room.pinned ? "已取消置顶" : "已置顶房间", "ok", 1800);
+  } catch (err) {
+    showToast(`操作失败：${err.message}`, "error");
+  }
+}
+
+async function archiveRoom(roomId) {
+  try {
+    await api(`/api/rooms/${encodeURIComponent(roomId)}/archive`, {
+      method: "POST",
+      body: { reason: "manual" }
+    });
+    const wasActive = state.activeRoomId === roomId;
+    await refreshRooms(wasActive ? null : state.activeRoomId);
+    if (wasActive && state.activeRoomId) {
+      await selectRoom(state.activeRoomId);
+    }
+    showToast("已归档房间（已保存 Markdown 存档）", "ok", 2600);
+  } catch (err) {
+    showToast(`归档失败：${err.message}`, "error");
+  }
+}
+
+async function unarchiveRoom(roomId) {
+  try {
+    await api(`/api/rooms/${encodeURIComponent(roomId)}/unarchive`, {
+      method: "POST"
+    });
+    await refreshRooms(roomId);
+    showToast("已恢复房间到活跃列表", "ok", 2200);
+  } catch (err) {
+    showToast(`恢复失败：${err.message}`, "error");
+  }
+}
+
+async function exportRoomArchive(roomId) {
+  try {
+    const res = await api(`/api/rooms/${encodeURIComponent(roomId)}/export`, {
+      method: "POST"
+    });
+    showToast(`已导出存档：${res.fileName || "room.md"}`, "ok", 3200);
+  } catch (err) {
+    showToast(`导出失败：${err.message}`, "error");
+  }
+}
+
+async function openRoomLifecycleModal() {
+  let payload;
+  try {
+    payload = await api("/api/rooms/policy");
+  } catch (err) {
+    showToast(`读取房间策略失败：${err.message}`, "error");
+    return;
+  }
+  const policy = payload?.policy || {};
+  const stats = payload?.stats || { activeCount: state.rooms.length, archivedCount: state.archivedRooms.length };
+  state.roomPolicy = policy;
+
+  const opt = (vals, current, labelFn) =>
+    vals
+      .map(
+        (v) =>
+          `<option value="${v}"${Number(current) === v ? " selected" : ""}>${escapeHtml(labelFn(v))}</option>`
+      )
+      .join("");
+
+  const runPreset = async (label, body) => {
+    try {
+      const res = await api("/api/rooms/maintenance", {
+        method: "POST",
+        body: { ...body, dryRun: false }
+      });
+      await refreshRooms(state.activeRoomId);
+      if (state.activeRoomId) await selectRoom(state.activeRoomId);
+      showToast(
+        `${label}：归档 ${res.archived?.length || 0} 个，清理 ${res.purged?.length || 0} 个`,
+        "ok",
+        3400
+      );
+      closeModal();
+    } catch (err) {
+      showToast(`整理失败：${err.message}`, "error");
+    }
+  };
+
+  openModal({
+    title: "房间整理与自动归档",
+    bodyHtml:
+      `<div class="lifecycle-section">` +
+      `<div class="lifecycle-title">当前状态</div>` +
+      `<div class="lifecycle-stats">活跃房间：<strong>${stats.activeCount}</strong> 个 · 已归档：<strong>${stats.archivedCount}</strong> 个</div>` +
+      (stats.archiveDir
+        ? `<div class="lifecycle-path">存档目录：${escapeHtml(stats.archiveDir)}</div>`
+        : "") +
+      `</div>` +
+      `<div class="lifecycle-section">` +
+      `<div class="lifecycle-title">一键快速整理（自动保护主调度室 / 置顶 / 雷达房间）</div>` +
+      `<div class="lifecycle-presets">` +
+      `<button class="btn btn-ghost btn-xs" type="button" data-preset="24h">归档 24 小时前</button>` +
+      `<button class="btn btn-ghost btn-xs" type="button" data-preset="3d">归档 3 天前</button>` +
+      `<button class="btn btn-ghost btn-xs" type="button" data-preset="cap5">仅留最近 5 个</button>` +
+      (stats.archivedCount > 0
+        ? `<button class="btn modal-danger btn-xs" type="button" data-preset="purge">清空已归档 (${stats.archivedCount})</button>`
+        : "") +
+      `</div>` +
+      `</div>` +
+      `<div class="lifecycle-section">` +
+      `<div class="lifecycle-title">自动归档与自动清理策略（每 30 分钟后台巡检）</div>` +
+      `<div class="lifecycle-grid">` +
+      `<div class="field"><label for="lc-idle-days">闲置自动归档</label><select class="input" id="lc-idle-days">${opt([0, 1, 3, 7, 14, 30], policy.autoArchiveDays, (v) => (v === 0 ? "不按天数" : `${v} 天未更新`))}</select></div>` +
+      `<div class="field"><label for="lc-max-active">活跃房间上限</label><select class="input" id="lc-max-active">${opt([0, 5, 10, 15, 20, 30], policy.maxActiveRooms, (v) => (v === 0 ? "不限制" : `最多 ${v} 个`))}</select></div>` +
+      `<div class="field"><label for="lc-purge-days">归档自动清理</label><select class="input" id="lc-purge-days">${opt([0, 7, 14, 30, 90], policy.autoDeleteArchivedDays, (v) => (v === 0 ? "永不自动删" : `${v} 天后清理`))}</select></div>` +
+      `</div>` +
+      `<div class="lifecycle-checks">` +
+      `<label class="lifecycle-check"><input type="checkbox" id="lc-enabled"${policy.autoArchiveEnabled !== false ? " checked" : ""} /> 启用自动归档巡检</label>` +
+      `<label class="lifecycle-check"><input type="checkbox" id="lc-export"${policy.autoExportOnArchive !== false ? " checked" : ""} /> 归档/清理前自动导出 Markdown 存档</label>` +
+      `<label class="lifecycle-check"><input type="checkbox" id="lc-protect-pin"${policy.protectPinnedRooms !== false ? " checked" : ""} /> 保护置顶房间不被自动归档</label>` +
+      `<label class="lifecycle-check"><input type="checkbox" id="lc-protect-radar"${policy.protectRadarRooms !== false ? " checked" : ""} /> 保护 📡 雷达监控房间不被自动归档</label>` +
+      `</div>` +
+      `</div>`,
+    actions: [
+      { label: "取消", className: "btn btn-ghost", onClick: closeModal },
+      {
+        label: "保存策略",
+        className: "btn btn-ghost",
+        onClick: async ({ bodyEl, close }) => {
+          try {
+            await api("/api/rooms/policy", {
+              method: "PATCH",
+              body: readLifecycleForm(bodyEl, false)
+            });
+            close();
+            showToast("已保存自动归档策略", "ok");
+          } catch (err) {
+            showToast(`保存失败：${err.message}`, "error");
+          }
+        }
+      },
+      {
+        label: "保存并立即整理",
+        className: "btn btn-primary",
+        onClick: async ({ bodyEl, close }) => {
+          try {
+            const res = await api("/api/rooms/policy", {
+              method: "PATCH",
+              body: readLifecycleForm(bodyEl, true)
+            });
+            close();
+            await refreshRooms(state.activeRoomId);
+            if (state.activeRoomId) await selectRoom(state.activeRoomId);
+            const m = res.maintenance;
+            showToast(
+              `已保存并整理：归档 ${m?.archived?.length || 0} 个，清理 ${m?.purged?.length || 0} 个`,
+              "ok",
+              3400
+            );
+          } catch (err) {
+            showToast(`操作失败：${err.message}`, "error");
+          }
+        }
+      }
+    ]
+  });
+
+  const bodyEl = document.getElementById("modal-body");
+  bodyEl?.querySelector('[data-preset="24h"]')?.addEventListener("click", () =>
+    void runPreset("归档 24h 前旧房间", { olderThanHours: 24, maxActive: 0 })
+  );
+  bodyEl?.querySelector('[data-preset="3d"]')?.addEventListener("click", () =>
+    void runPreset("归档 3 天前旧房间", { olderThanDays: 3, maxActive: 0 })
+  );
+  bodyEl?.querySelector('[data-preset="cap5"]')?.addEventListener("click", () =>
+    void runPreset("仅留最近 5 个房间", { olderThanDays: 0, maxActive: 5 })
+  );
+  bodyEl?.querySelector('[data-preset="purge"]')?.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/rooms/purge-archived", {
+        method: "POST",
+        body: { exportBeforeDelete: true }
+      });
+      await refreshRooms(state.activeRoomId);
+      if (state.activeRoomId) await selectRoom(state.activeRoomId);
+      showToast(`已清空 ${res.deleted?.length || 0} 个已归档房间（已保留 MD 备份）`, "ok", 3400);
+      closeModal();
+    } catch (err) {
+      showToast(`清空失败：${err.message}`, "error");
+    }
+  });
+}
+
+function readLifecycleForm(bodyEl, runNow) {
+  return {
+    autoArchiveEnabled: Boolean(bodyEl.querySelector("#lc-enabled")?.checked),
+    autoArchiveDays: Number(bodyEl.querySelector("#lc-idle-days")?.value || 0),
+    maxActiveRooms: Number(bodyEl.querySelector("#lc-max-active")?.value || 0),
+    autoDeleteArchivedDays: Number(bodyEl.querySelector("#lc-purge-days")?.value || 0),
+    autoExportOnArchive: Boolean(bodyEl.querySelector("#lc-export")?.checked),
+    protectPinnedRooms: Boolean(bodyEl.querySelector("#lc-protect-pin")?.checked),
+    protectRadarRooms: Boolean(bodyEl.querySelector("#lc-protect-radar")?.checked),
+    runNow: Boolean(runNow)
+  };
 }
 
 async function selectRoom(roomId) {
   state.activeRoomId = roomId;
+  if (roomId) state.attentionRoomIds.delete(roomId);
   clearQuote();
   renderRoomList();
   renderRoomDetails();
+  renderQueueTray();
+  if (diffDrawer?.isOpen()) void diffDrawer.refresh();
   if (!roomId) {
     state.messages = [];
     renderTimeline();
@@ -1239,6 +2320,31 @@ async function selectRoom(roomId) {
     renderTimeline();
   } catch (err) {
     showToast(`加载房间消息失败：${err.message}`, "error");
+  }
+}
+
+async function forkRoomFromMessage(messageId) {
+  const room = activeRoom();
+  if (!room || !messageId) return;
+  try {
+    const forked = await api(`/api/rooms/${encodeURIComponent(room.id)}/fork`, {
+      method: "POST",
+      body: { upToMessageId: messageId }
+    });
+    await refreshRooms(forked.id);
+    await selectRoom(forked.id);
+    showToast(
+      currentLang === "en"
+        ? `Forked room created: ${forked.name}`
+        : `已从该消息分叉新房间「${forked.name}」`,
+      "ok",
+      2800
+    );
+  } catch (err) {
+    showToast(
+      currentLang === "en" ? `Fork failed: ${err.message}` : `分叉失败：${err.message}`,
+      "error"
+    );
   }
 }
 
@@ -1264,13 +2370,18 @@ async function toggleRoomMember(engineId) {
 
 function openNewRoomModal() {
   const fallbackCwd = activeRoom()?.cwd || "";
+  const dict = UI_I18N[currentLang];
   openModal({
     title: "新建协作房间",
     bodyHtml:
       `<div class="field"><label for="new-room-name">房间名称</label>` +
       `<input class="input" id="new-room-name" type="text" placeholder="例如 前端联调室" /></div>` +
       `<div class="field"><label for="new-room-cwd">工作区目录 cwd</label>` +
-      `<input class="input" id="new-room-cwd" type="text" value="${escapeAttr(fallbackCwd)}" placeholder="留空使用默认工作区" /></div>`,
+      `<input class="input" id="new-room-cwd" type="text" value="${escapeAttr(fallbackCwd)}" placeholder="留空使用默认工作区" /></div>` +
+      `<div class="field"><label class="lifecycle-check" for="new-room-worktree" style="cursor:pointer;">` +
+      `<input type="checkbox" id="new-room-worktree" /> <span>${escapeHtml(dict.newRoomWorktreeLabel)}</span></label></div>` +
+      `<div class="field" id="new-room-branch-field" hidden><label for="new-room-branch">${escapeHtml(dict.newRoomBranchLabel)}</label>` +
+      `<input class="input" id="new-room-branch" type="text" spellcheck="false" placeholder="${escapeAttr(dict.newRoomBranchPlaceholder)}" autocomplete="off" /></div>`,
     actions: [
       { label: "取消", className: "btn btn-ghost", onClick: closeModal },
       {
@@ -1279,6 +2390,8 @@ function openNewRoomModal() {
         onClick: async ({ bodyEl, close }) => {
           const name = bodyEl.querySelector("#new-room-name")?.value?.trim();
           const cwd = bodyEl.querySelector("#new-room-cwd")?.value?.trim();
+          const useWorktree = Boolean(bodyEl.querySelector("#new-room-worktree")?.checked);
+          const branchName = bodyEl.querySelector("#new-room-branch")?.value?.trim() || "";
           if (!name) {
             showToast("请输入房间名称", "warn");
             return;
@@ -1286,23 +2399,45 @@ function openNewRoomModal() {
           try {
             const room = await api("/api/rooms", {
               method: "POST",
-              body: { name, ...(cwd ? { cwd } : {}) }
+              body: {
+                name,
+                ...(cwd ? { cwd } : {}),
+                ...(useWorktree ? { useWorktree: true, ...(branchName ? { branchName } : {}) } : {})
+              }
             });
             close();
             await refreshRooms(room.id);
             await selectRoom(room.id);
-            showToast(`已创建房间「${room.name}」`, "ok");
+            if (useWorktree && !room.worktree) {
+              showToast(dict.newRoomWorktreeFailed, "warn");
+            } else {
+              showToast(`已创建房间「${room.name}」`, "ok");
+            }
           } catch (err) {
-            showToast(`创建失败：${err.message}`, "error");
+            const prefix = useWorktree ? `${dict.newRoomWorktreeFailed}: ` : "创建失败：";
+            showToast(`${prefix}${err.message}`, "error");
           }
         }
       }
     ]
   });
+
+  const bodyEl = document.getElementById("modal-body");
+  const wtToggle = bodyEl?.querySelector("#new-room-worktree");
+  const branchField = bodyEl?.querySelector("#new-room-branch-field");
+  if (wtToggle && branchField) {
+    const syncBranchField = () => {
+      branchField.hidden = !wtToggle.checked;
+    };
+    syncBranchField();
+    wtToggle.addEventListener("change", syncBranchField);
+  }
 }
 
 function openRenameRoomModal(roomId) {
-  const room = state.rooms.find((r) => r.id === roomId);
+  const room =
+    state.rooms.find((r) => r.id === roomId) ||
+    state.archivedRooms.find((r) => r.id === roomId);
   if (!room) return;
   openModal({
     title: "重命名房间",
@@ -1341,7 +2476,9 @@ function openRenameRoomModal(roomId) {
 }
 
 function openDeleteRoomModal(roomId) {
-  const room = state.rooms.find((r) => r.id === roomId);
+  const room =
+    state.rooms.find((r) => r.id === roomId) ||
+    state.archivedRooms.find((r) => r.id === roomId);
   if (!room) return;
   openModal({
     title: "删除房间",
@@ -1567,10 +2704,41 @@ async function sendMessage() {
   if (!content) return;
 
   const replyToId = state.replyTo?.id || null;
+  const busyNow =
+    state.sendingRooms.has(room.id) ||
+    state.runningRoomIds.has(room.id) ||
+    activeRoomHasPendingAgent(room.id);
   const targets = parseMentionsLocal(content);
   const missing = targets.filter((id) => !room.members.includes(id));
   if (missing.length > 0) {
     showToast(`请先将 ${missing.map((id) => getEngine(id)?.name || id).join("、")} 加入当前房间`, "warn");
+    return;
+  }
+
+  if (busyNow) {
+    const queued = roomQueue.enqueue(room.id, {
+      content,
+      mode: currentDispatchMode,
+      replyToId,
+      replyToAuthor: state.replyTo?.author || ""
+    });
+    if (queued?.ok) {
+      closeMentionPopup();
+      input.value = "";
+      autoResizeInput();
+      clearQuote();
+      updateComposerHint();
+      renderQueueTray();
+      showToast(
+        currentLang === "en"
+          ? "Room is busy — message added to the send queue"
+          : "房间正在执行，消息已加入待发队列",
+        "warn",
+        2600
+      );
+    } else {
+      showToast(queued?.error || (currentLang === "en" ? "Failed to queue message" : "加入队列失败"), "error");
+    }
     return;
   }
 
@@ -1611,7 +2779,9 @@ async function sendMessage() {
     });
   }
   renderTimeline();
+  renderQueueTray();
 
+  state.sendingRooms.add(room.id);
   try {
     await api(`/api/rooms/${encodeURIComponent(room.id)}/send`, {
       method: "POST",
@@ -1620,6 +2790,7 @@ async function sendMessage() {
   } catch (err) {
     showToast(`派单失败：${err.message}`, "error");
   } finally {
+    state.sendingRooms.delete(room.id);
     const drop = new Set(optIds);
     state.optimistic = state.optimistic.filter((m) => !drop.has(m.id));
     if (state.activeRoomId === room.id) {
@@ -1631,6 +2802,8 @@ async function sendMessage() {
       }
     }
     void refreshRooms(state.activeRoomId);
+    renderQueueTray();
+    tryDrainRoomQueue(room.id);
   }
 }
 
@@ -1929,6 +3102,34 @@ function bindEvents() {
 
   document.getElementById("commander-badge")?.addEventListener("click", openCommanderModal);
   document.getElementById("btn-new-room")?.addEventListener("click", openNewRoomModal);
+  document.getElementById("btn-room-manage")?.addEventListener("click", () => void openRoomLifecycleModal());
+
+  document.getElementById("btn-cmdk")?.addEventListener("click", () => {
+    commandPalette?.toggle();
+  });
+
+  document.querySelectorAll("#room-filter-bar .room-filter-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      const nextFilter = chip.dataset.roomFilter || "all";
+      if (!["all", "running", "unread", "pinned"].includes(nextFilter)) return;
+      state.roomFilter = nextFilter;
+      renderRoomList();
+      refreshFilterCounts();
+    });
+  });
+
+  document.getElementById("btn-toggle-archived")?.addEventListener("click", () => {
+    state.archivedExpanded = !state.archivedExpanded;
+    renderArchivedList();
+  });
+  document.getElementById("btn-unarchive-current")?.addEventListener("click", () => {
+    const room = activeRoom();
+    if (room?.archived) void unarchiveRoom(room.id);
+  });
+  document.getElementById("btn-export-current")?.addEventListener("click", () => {
+    const room = activeRoom();
+    if (room) void exportRoomArchive(room.id);
+  });
 
   const cwdInput = document.getElementById("room-cwd");
   const commitCwd = async () => {
@@ -2043,6 +3244,8 @@ function bindEvents() {
       else if (msgBtn.dataset.msgAction === "copy") {
         await copyText(msg.content || "");
         showToast("已复制消息内容", "ok", 1800);
+      } else if (msgBtn.dataset.msgAction === "fork") {
+        await forkRoomFromMessage(msg.id);
       }
     }
   });
@@ -2079,6 +3282,8 @@ async function init() {
   document.body.classList.toggle("is-shell", isShellMode());
   document.body.classList.toggle("host-electron", shellHost === "electron");
   shell = createShellBridge({ onDockStatus: handleDockStatus });
+  initP1Controllers();
+  initP2Controllers();
   applyTheme(readSavedThemeMode(), false);
   applyRailMode(readSavedRailMode(), false);
   applyLang(readSavedLang(), false);
@@ -2099,6 +3304,17 @@ async function init() {
   } catch {
     // SSE will deliver snapshot on connect
   }
+
+  // P2 Wave 2I-B: initialize approval badge from the unified approvals endpoint; degrade silently on failure.
+  void (async () => {
+    try {
+      const snap = await api("/api/approvals");
+      approvalPanel?.applySnapshot(snap);
+      updateApprovalBadge(snap);
+    } catch {
+      // endpoint may be unavailable on older hub builds — keep the badge hidden
+    }
+  })();
 
   try {
     await refreshRooms();

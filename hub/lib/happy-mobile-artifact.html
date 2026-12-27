@@ -870,6 +870,199 @@
       cursor: default;
     }
 
+    /* ---------- 待办（审批 / 收件箱 / 自动化） ---------- */
+
+    .todo-btn {
+      flex: 0 0 auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-height: 36px;
+      padding: 0 11px;
+      border: 1px solid var(--hm-border);
+      border-radius: 999px;
+      background: var(--hm-surface);
+      color: var(--hm-muted);
+      font-size: 13px;
+      font-weight: 560;
+      white-space: nowrap;
+      transition: background 0.18s var(--hm-spring), border-color 0.18s ease, transform 0.16s var(--hm-spring);
+    }
+
+    .todo-btn:active { transform: scale(0.96); }
+
+    .todo-btn.has-pending {
+      border-color: color-mix(in srgb, var(--hm-danger) 55%, var(--hm-border));
+      background: color-mix(in srgb, var(--hm-danger) 12%, var(--hm-bg));
+      color: var(--hm-danger);
+    }
+
+    .todo-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: var(--hm-accent);
+      color: var(--hm-accent-fg);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .todo-btn.has-pending .todo-count {
+      background: var(--hm-danger);
+      color: light-dark(#fff, #181c19);
+    }
+
+    .todo-drawer {
+      padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    }
+
+    .todo-close {
+      flex: 0 0 auto;
+      width: 34px;
+      height: 34px;
+      border: 1px solid var(--hm-border);
+      border-radius: 50%;
+      background: var(--hm-bg-soft);
+      color: var(--hm-muted);
+      font-size: 17px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .todo-drawer .drawer-head h2 {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .todo-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding-bottom: 6px;
+    }
+
+    .todo-section-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 0 0 6px;
+      font-size: 12px;
+      font-weight: 650;
+      color: var(--hm-muted);
+      letter-spacing: 0.02em;
+    }
+
+    .todo-section-count {
+      color: var(--hm-faint);
+      font-weight: 600;
+    }
+
+    .todo-card {
+      padding: 10px 11px;
+      border: 1px solid var(--hm-border);
+      border-radius: 12px;
+      background: var(--hm-surface);
+    }
+
+    .todo-card + .todo-card { margin-top: 6px; }
+
+    .todo-card-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    .todo-card-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 5px;
+      color: var(--hm-faint);
+      font-size: 11px;
+    }
+
+    .todo-card-summary {
+      margin: 5px 0 0;
+      color: var(--hm-muted);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    .todo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-top: 9px;
+    }
+
+    .todo-act {
+      min-height: 34px;
+      padding: 0 13px;
+      border: 1px solid var(--hm-border);
+      border-radius: 10px;
+      background: var(--hm-bg-soft);
+      color: var(--hm-text);
+      font-size: 12px;
+      font-weight: 650;
+      transition: transform 0.16s var(--hm-spring), background 0.16s ease;
+    }
+
+    .todo-act:active { transform: scale(0.96); }
+    .todo-act:disabled { opacity: 0.5; cursor: default; }
+
+    .todo-act.primary {
+      border-color: transparent;
+      background: var(--hm-accent);
+      color: var(--hm-accent-fg);
+    }
+
+    .todo-act.ok {
+      border-color: color-mix(in srgb, var(--hm-ok) 45%, var(--hm-border));
+      color: var(--hm-ok);
+    }
+
+    .todo-act.danger {
+      border-color: color-mix(in srgb, var(--hm-danger) 45%, var(--hm-border));
+      color: var(--hm-danger);
+    }
+
+    .todo-card[data-busy="true"] { opacity: 0.62; }
+
+    .todo-empty {
+      margin: 0;
+      padding: 10px;
+      border: 1px dashed var(--hm-border);
+      border-radius: 10px;
+      color: var(--hm-faint);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .todo-status {
+      min-height: 16px;
+      margin: 8px 0 0;
+      color: var(--hm-faint);
+      font-size: 11px;
+    }
+
+    .todo-status[data-status="done"] { color: var(--hm-ok); }
+    .todo-status[data-status="error"] { color: var(--hm-danger); }
+
     .cmd-feedback {
       display: flex;
       align-items: center;
@@ -1152,6 +1345,9 @@
         <h1 id="roomName">总指挥室</h1>
         <p id="roomMeta">正在同步房间…</p>
       </div>
+      <button id="todoBtn" class="todo-btn" type="button" aria-haspopup="dialog" aria-controls="todoDrawer" aria-expanded="false">
+        <span>待办</span><span id="todoCount" class="todo-count" hidden>0</span>
+      </button>
       <span id="syncBadge" class="sync-badge" data-status="connecting">连接中…</span>
     </header>
 
@@ -1204,6 +1400,17 @@
       </div>
       <p id="createStatus" class="form-status" aria-live="polite"></p>
     </form>
+  </section>
+
+  <div id="todoScrim" class="scrim" hidden></div>
+  <section id="todoDrawer" class="drawer todo-drawer" role="dialog" aria-modal="true" aria-labelledby="todoTitle" hidden>
+    <div class="drawer-handle"></div>
+    <div class="drawer-head">
+      <h2 id="todoTitle">待办</h2>
+      <button id="todoClose" class="todo-close" type="button" aria-label="关闭待办">×</button>
+    </div>
+    <div id="todoBody" class="todo-body"></div>
+    <p id="todoStatus" class="todo-status" aria-live="polite"></p>
   </section>
 
   <script src="/api/v1/client.js" async onload="window.__onHappyClientReady&&window.__onHappyClientReady()" onerror="window.__onHappyClientError&&window.__onHappyClientError()"></script>
@@ -1280,7 +1487,10 @@
         lastAgents: null,
         attachments: [],
         confirmDeleteRoomId: null,
-        messagesById: new Map()
+        messagesById: new Map(),
+        todo: null,
+        todoTracker: null,
+        todoBusy: new Set()
       };
 
       const el = {
@@ -1288,6 +1498,13 @@
         roomsBtn: document.getElementById("roomsBtn"),
         roomName: document.getElementById("roomName"),
         roomMeta: document.getElementById("roomMeta"),
+        todoBtn: document.getElementById("todoBtn"),
+        todoCount: document.getElementById("todoCount"),
+        todoScrim: document.getElementById("todoScrim"),
+        todoDrawer: document.getElementById("todoDrawer"),
+        todoBody: document.getElementById("todoBody"),
+        todoClose: document.getElementById("todoClose"),
+        todoStatus: document.getElementById("todoStatus"),
         syncBadge: document.getElementById("syncBadge"),
         engineStrip: document.getElementById("engineStrip"),
         timeline: document.getElementById("timeline"),
@@ -1962,6 +2179,345 @@
         el.syncBadge.textContent = STATUS_LABELS[value] || String(status || "");
       }
 
+      /* ---------- 待办：审批 / 收件箱 / 自动化 ---------- */
+
+      const APPROVAL_SEVERITY_LABELS = { urgent: "紧急", high: "高", normal: "普通", low: "低" };
+      const APPROVAL_KIND_LABELS = {
+        tool: "工具调用",
+        command: "命令执行",
+        shell: "命令执行",
+        write: "文件写入",
+        edit: "文件修改",
+        delete: "删除",
+        network: "网络访问",
+        outbound: "外发",
+        spend: "付费",
+        money: "付费",
+        publish: "发布",
+        deploy: "部署"
+      };
+      const INBOX_STATUS_LABELS = { pending: "待认领", claimed: "处理中" };
+      const ALERT_LEVEL_LABELS = { critical: "严重", warning: "警告" };
+      const AUTO_LAST_STATUS_LABELS = {
+        done: "上次成功",
+        success: "上次成功",
+        ok: "上次成功",
+        error: "上次失败",
+        failed: "上次失败",
+        skipped: "上次跳过",
+        running: "运行中"
+      };
+
+      function approvalKindLabel(kind) {
+        const key = String(kind || "").toLowerCase();
+        return APPROVAL_KIND_LABELS[key] || String(kind || "审批");
+      }
+
+      function approvalSeverityLabel(severity) {
+        return APPROVAL_SEVERITY_LABELS[String(severity || "").toLowerCase()] || "";
+      }
+
+      function todoItemList(value) {
+        return Array.isArray(value) ? value.filter((item) => item && typeof item === "object") : [];
+      }
+
+      function todoCounts(snapshot) {
+        const approvals = todoItemList(snapshot?.approvals).length;
+        const inbox = todoItemList(snapshot?.inboxPending).length;
+        const automations = todoItemList(snapshot?.automations).length;
+        const alerts = todoItemList(snapshot?.alerts).length;
+        const declared = Number(snapshot?.pendingCount);
+        const pendingCount =
+          Number.isFinite(declared) && declared >= 0
+            ? declared
+            : approvals + inbox + todoItemList(snapshot?.alerts).filter((a) => a.level === "critical").length;
+        return { approvals, inbox, automations, alerts, pendingCount };
+      }
+
+      function renderTodoButton() {
+        const counts = todoCounts(app.todo);
+        const hasPending = counts.pendingCount > 0;
+        el.todoBtn.classList.toggle("has-pending", hasPending);
+        el.todoCount.hidden = !hasPending;
+        el.todoCount.textContent = hasPending
+          ? (counts.pendingCount > 99 ? "99+" : String(counts.pendingCount))
+          : "";
+        el.todoBtn.setAttribute(
+          "aria-label",
+          hasPending ? "待办，待处理 " + counts.pendingCount + " 项" : "待办"
+        );
+      }
+
+      function setTodoStatus(text, status) {
+        el.todoStatus.textContent = text ? String(text) : "";
+        el.todoStatus.dataset.status = status || "";
+      }
+
+      function isTodoDrawerOpen() {
+        return el.todoDrawer.classList.contains("open");
+      }
+
+      function todoDrawerVisible() {
+        return isTodoDrawerOpen() || !el.todoDrawer.hidden;
+      }
+
+      function openTodoDrawer() {
+        if (el.drawer.classList.contains("open")) closeDrawer();
+        el.todoScrim.hidden = false;
+        el.todoDrawer.hidden = false;
+        el.todoBtn.setAttribute("aria-expanded", "true");
+        renderTodoBody();
+        requestAnimationFrame(() => {
+          el.todoScrim.classList.add("show");
+          el.todoDrawer.classList.add("open");
+        });
+      }
+
+      function closeTodoDrawer() {
+        el.todoBtn.setAttribute("aria-expanded", "false");
+        el.todoScrim.classList.remove("show");
+        el.todoDrawer.classList.remove("open");
+        setTimeout(() => {
+          if (!el.todoDrawer.classList.contains("open")) {
+            el.todoDrawer.hidden = true;
+            el.todoScrim.hidden = true;
+            setTodoStatus("", "");
+          }
+        }, 230);
+      }
+
+      function appendTodoMeta(card, parts) {
+        const clean = parts.filter((part) => part !== null && part !== undefined && part !== "");
+        if (clean.length === 0) return;
+        const meta = createEl("div", "todo-card-meta");
+        for (const part of clean) meta.append(createEl("span", "", String(part)));
+        card.append(meta);
+      }
+
+      function todoActionButton(label, className, onClick) {
+        const btn = createEl("button", "todo-act" + (className ? " " + className : ""), label);
+        btn.type = "button";
+        btn.addEventListener("click", () => {
+          if (btn.disabled) return;
+          void onClick(btn);
+        });
+        return btn;
+      }
+
+      function todoSection(title, count, items, emptyText, buildCard) {
+        const section = createEl("section", "todo-section");
+        const head = createEl("h3", "todo-section-title");
+        head.append(createEl("span", "", title));
+        head.append(createEl("span", "todo-section-count", String(count)));
+        section.append(head);
+        if (items.length === 0) {
+          section.append(createEl("p", "todo-empty", emptyText));
+          return section;
+        }
+        for (const item of items) section.append(buildCard(item));
+        return section;
+      }
+
+      function renderTodoApprovalCard(item) {
+        const id = String(item.id || "");
+        const card = createEl("article", "todo-card");
+        card.dataset.busy = app.todoBusy.has("a:" + id) ? "true" : "false";
+        const title = createEl(
+          "p",
+          "todo-card-title",
+          String(item.title || approvalKindLabel(item.kind) || "待审批项")
+        );
+        card.append(title);
+        appendTodoMeta(card, [
+          item.severity ? approvalSeverityLabel(item.severity) || String(item.severity) : "",
+          item.roomName || item.roomId || "",
+          item.engine || "",
+          formatTime(item.createdAt)
+        ]);
+        if (item.summary) {
+          card.append(createEl("p", "todo-card-summary", String(item.summary)));
+        }
+        const row = createEl("div", "todo-actions");
+        const busy = app.todoBusy.has("a:" + id);
+        row.append(
+          todoActionButton("批准", "primary", () =>
+            sendTodoCommand("approval_decide", { approvalId: id, decision: "approved" }, "a:" + id, "已批准：" + (item.title || id))
+          ),
+          todoActionButton("跳过", "", () =>
+            sendTodoCommand("approval_decide", { approvalId: id, decision: "skipped" }, "a:" + id, "已跳过：" + (item.title || id))
+          ),
+          todoActionButton("驳回", "danger", () =>
+            sendTodoCommand("approval_decide", { approvalId: id, decision: "rejected" }, "a:" + id, "已驳回：" + (item.title || id))
+          )
+        );
+        for (const btn of row.children) btn.disabled = busy;
+        card.append(row);
+        return card;
+      }
+
+      function renderTodoInboxCard(item) {
+        const taskId = String(item.taskId || "");
+        const card = createEl("article", "todo-card");
+        card.dataset.busy = app.todoBusy.has("i:" + taskId) ? "true" : "false";
+        card.append(
+          createEl("p", "todo-card-title", String(item.prompt || "（无提示词）"))
+        );
+        appendTodoMeta(card, [
+          item.roomName || item.roomId || "",
+          INBOX_STATUS_LABELS[String(item.status || "").toLowerCase()] || item.status || "",
+          item.target ? "@" + item.target : "",
+          formatTime(item.createdAt)
+        ]);
+        const row = createEl("div", "todo-actions");
+        const busy = app.todoBusy.has("i:" + taskId);
+        row.append(
+          todoActionButton("完成", "ok", () =>
+            sendTodoCommand("inbox_action", { taskId, inboxAction: "complete" }, "i:" + taskId, "已标记完成：" + taskId.slice(0, 12))
+          ),
+          todoActionButton("跳过", "", () =>
+            sendTodoCommand("inbox_action", { taskId, inboxAction: "skip" }, "i:" + taskId, "已跳过：" + taskId.slice(0, 12))
+          ),
+          todoActionButton("重试", "", () =>
+            sendTodoCommand("inbox_action", { taskId, inboxAction: "retry" }, "i:" + taskId, "已请求重试：" + taskId.slice(0, 12))
+          )
+        );
+        for (const btn of row.children) btn.disabled = busy;
+        card.append(row);
+        return card;
+      }
+
+      function renderTodoAutomationCard(item) {
+        const id = String(item.id || "");
+        const card = createEl("article", "todo-card");
+        card.dataset.busy = app.todoBusy.has("r:" + id) ? "true" : "false";
+        card.append(createEl("p", "todo-card-title", String(item.name || "定时任务")));
+        const interval = Number(item.intervalMinutes);
+        const lastStatus = AUTO_LAST_STATUS_LABELS[String(item.lastStatus || "").toLowerCase()];
+        appendTodoMeta(card, [
+          item.enabled === true ? "已启用" : "已停用",
+          Number.isFinite(interval) && interval > 0 ? "每 " + interval + " 分钟" : "",
+          lastStatus || "",
+          item.lastRunAt ? "上次 " + formatTime(item.lastRunAt) : "尚未运行",
+          Number.isFinite(Number(item.runCount)) ? "运行 " + Number(item.runCount) + " 次" : ""
+        ]);
+        if (item.lastSummary) {
+          card.append(createEl("p", "todo-card-summary", String(item.lastSummary)));
+        }
+        const row = createEl("div", "todo-actions");
+        card.append(row);
+        const runBtn = todoActionButton("运行", "primary", () =>
+          sendTodoCommand("run_automation", { automationId: id }, "r:" + id, "已触发运行：" + (item.name || id))
+        );
+        runBtn.disabled = app.todoBusy.has("r:" + id);
+        row.append(runBtn);
+        return card;
+      }
+
+      function renderTodoBody() {
+        el.todoBody.replaceChildren();
+        const snapshot = app.todo || {};
+        const approvals = todoItemList(snapshot.approvals);
+        const inbox = todoItemList(snapshot.inboxPending);
+        const automations = todoItemList(snapshot.automations);
+        const alerts = todoItemList(snapshot.alerts);
+
+        if (alerts.length > 0) {
+          el.todoBody.append(
+            todoSection("告警", alerts.length, alerts, "", (item) => {
+              const card = createEl("article", "todo-card");
+              const title = createEl("p", "todo-card-title", String(item.title || "告警"));
+              card.append(title);
+              appendTodoMeta(card, [
+                ALERT_LEVEL_LABELS[String(item.level || "").toLowerCase()] || item.level || "",
+                item.source || ""
+              ]);
+              if (item.summary) card.append(createEl("p", "todo-card-summary", String(item.summary)));
+              return card;
+            })
+          );
+        }
+
+        el.todoBody.append(
+          todoSection("待审批", approvals.length, approvals, "没有待审批项", renderTodoApprovalCard)
+        );
+        el.todoBody.append(
+          todoSection("桌面收件箱", inbox.length, inbox, "收件箱没有积压", renderTodoInboxCard)
+        );
+        el.todoBody.append(
+          todoSection("定时自动化", automations.length, automations, "暂无自动化任务", renderTodoAutomationCard)
+        );
+      }
+
+      async function sendTodoCommand(action, extra, busyKey, doneText) {
+        if (!window.happy || !window.happy.kv || typeof window.happy.kv.set !== "function") {
+          setTodoStatus("Happy 数据接口不可用", "error");
+          return;
+        }
+        if (app.todoBusy.has(busyKey)) return;
+        app.todoBusy.add(busyKey);
+        renderTodoBody();
+        setTodoStatus("正在提交指令…", "");
+        const cmdId = newId();
+        try {
+          await happy.kv.set("cmd/" + cmdId, {
+            id: cmdId,
+            action,
+            ...extra,
+            createdAt: new Date().toISOString(),
+            status: "queued"
+          });
+          setTodoStatus(doneText || "指令已排队", "done");
+          trackTodoCommand(cmdId, busyKey, doneText);
+        } catch (err) {
+          setTodoStatus("提交失败：" + (err?.message || err), "error");
+        } finally {
+          app.todoBusy.delete(busyKey);
+          renderTodoBody();
+        }
+      }
+
+      function trackTodoCommand(cmdId, busyKey, doneText) {
+        let tracker;
+        try {
+          tracker = happy.kv.track("cmd/" + cmdId);
+        } catch {
+          return;
+        }
+        if (!tracker || typeof tracker.subscribe !== "function") return;
+        let settled = false;
+        tracker.subscribe((view) => {
+          const value = view?.value;
+          if (settled || !value || typeof value !== "object") return;
+          if (value.status === "done") {
+            settled = true;
+            setTodoStatus((doneText || "已完成") + " · 已送达", "done");
+            tracker.stop?.();
+          } else if (value.status === "error") {
+            settled = true;
+            app.todoBusy.delete(busyKey);
+            renderTodoBody();
+            setTodoStatus("指令失败：" + (value.error || "未知错误"), "error");
+            tracker.stop?.();
+          }
+        });
+      }
+
+      function renderTodoSnapshot(value) {
+        app.todo = value && typeof value === "object" ? value : null;
+        if (app.todo) saveCache("approvals", app.todo);
+        renderTodoButton();
+        if (todoDrawerVisible()) renderTodoBody();
+      }
+
+      function onApprovals(tracker) {
+        if (tracker?.value) {
+          app.todo = tracker.value;
+          saveCache("approvals", tracker.value);
+          renderTodoButton();
+          if (todoDrawerVisible()) renderTodoBody();
+        }
+      }
+
       function onRooms(tracker) {
         const value = tracker?.value;
         if (!value && app.rooms.length > 0 && !tracker?.loaded) return;
@@ -2463,7 +3019,14 @@
         });
         document.addEventListener("keydown", (event) => {
           if (event.key === "Escape" && el.drawer.classList.contains("open")) closeDrawer();
+          if (event.key === "Escape" && isTodoDrawerOpen()) closeTodoDrawer();
         });
+        el.todoBtn.addEventListener("click", () => {
+          if (isTodoDrawerOpen()) closeTodoDrawer();
+          else openTodoDrawer();
+        });
+        el.todoClose.addEventListener("click", closeTodoDrawer);
+        el.todoScrim.addEventListener("click", closeTodoDrawer);
       }
 
       function bindViewport() {
@@ -2505,6 +3068,8 @@
       function hydrateFromCache() {
         const cachedAgents = loadCache("agents");
         if (cachedAgents) renderEngines(cachedAgents);
+        const cachedApprovals = loadCache("approvals");
+        if (cachedApprovals) renderTodoSnapshot(cachedApprovals);
 
         const cachedRooms = loadCache("rooms");
         const list = Array.isArray(cachedRooms?.rooms) ? cachedRooms.rooms : [];
@@ -2545,6 +3110,8 @@
         app.roomsTracker.subscribe(onRooms);
         app.agentsTracker = happy.kv.track("state/agents");
         app.agentsTracker.subscribe(onAgents);
+        app.todoTracker = happy.kv.track("state/approvals");
+        app.todoTracker.subscribe(onApprovals);
         const preRoom = app.activeRoomId || loadActiveRoom();
         if (preRoom && !app.messagesTracker) {
           app.activeRoomId = preRoom;
@@ -2558,6 +3125,7 @@
         bindUi();
         bindViewport();
         renderEngines(null);
+        renderTodoButton();
         hydrateFromCache();
         restoreDraftForRoom(app.activeRoomId);
         renderHistoryButton();

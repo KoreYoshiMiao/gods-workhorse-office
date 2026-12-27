@@ -32,9 +32,21 @@ namespace AgentHubShell
         private Icon _appIcon;
         private bool _autoPrewarmed;
         private bool _closing;
+        private NotifyIcon _trayIcon;
+        private ContextMenuStrip _trayMenu;
+        private ToolStripMenuItem _trayShowItem;
+        private ToolStripMenuItem _trayExitItem;
+        private Font _trayBoldFont;
+        private bool _allowExit;
+        private bool _hiddenToTray;
+        private bool _trayHintShown;
+        private FormWindowState _restoreWindowState = FormWindowState.Normal;
+        private readonly uint _wakeMessage;
+        private string _currentLang = "zh";
 
         public MainForm()
         {
+            _wakeMessage = RegisterWindowMessage("AgentHubShell_WakeFromTray");
             _repoRoot = ResolveRepoRoot();
             Text = "上帝的牛马办公室 — AgentHub Mesh";
             BackColor = Color.FromArgb(247, 248, 252);
@@ -117,14 +129,14 @@ namespace AgentHubShell
             ResizeEnd += OnResizeEnd;
             LocationChanged += delegate
             {
-                if (!_closing && WindowState != FormWindowState.Minimized)
+                if (!_closing && !_hiddenToTray && WindowState != FormWindowState.Minimized)
                 {
                     _windowDocker.RefreshGeometry();
                 }
             };
             SizeChanged += delegate
             {
-                if (!_closing)
+                if (!_closing && !_hiddenToTray)
                 {
                     bool minimized = WindowState == FormWindowState.Minimized;
                     _windowDocker.SetOwnerMinimized(minimized);
@@ -143,6 +155,133 @@ namespace AgentHubShell
             FormClosing += OnFormClosing;
             Application.ApplicationExit += delegate { RestoreDockedWindows(); };
             AppDomain.CurrentDomain.ProcessExit += delegate { RestoreDockedWindows(); };
+
+            InitializeTrayIcon();
+        }
+
+        private void InitializeTrayIcon()
+        {
+            _trayMenu = new ContextMenuStrip();
+            _trayShowItem = new ToolStripMenuItem(string.Empty);
+            Font baseFont = Font;
+            _trayBoldFont = baseFont != null
+                ? new Font(baseFont, FontStyle.Bold)
+                : new Font("Segoe UI", 9.0F, FontStyle.Bold, GraphicsUnit.Point);
+            _trayShowItem.Font = _trayBoldFont;
+            _trayShowItem.Click += delegate { RestoreFromTray(); };
+
+            _trayExitItem = new ToolStripMenuItem(string.Empty);
+            _trayExitItem.Click += delegate { ExitFromTray(); };
+
+            _trayMenu.Items.Add(_trayShowItem);
+            _trayMenu.Items.Add(new ToolStripSeparator());
+            _trayMenu.Items.Add(_trayExitItem);
+
+            _trayIcon = new NotifyIcon();
+            _trayIcon.Icon = _appIcon ?? SystemIcons.Application;
+            _trayIcon.ContextMenuStrip = _trayMenu;
+            _trayIcon.Visible = true;
+            _trayIcon.MouseClick += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left)
+                {
+                    RestoreFromTray();
+                }
+            };
+            _trayIcon.DoubleClick += delegate { RestoreFromTray(); };
+
+            ApplyTrayLanguage(_currentLang);
+        }
+
+        private void ApplyTrayLanguage(string lang)
+        {
+            bool english = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase);
+            _currentLang = english ? "en" : "zh";
+            if (_trayIcon != null)
+            {
+                // NotifyIcon.Text must stay at or below 63 characters.
+                _trayIcon.Text = english
+                    ? "God's Workhorse Office — AgentHub Mesh"
+                    : "上帝的牛马办公室 — AgentHub Mesh";
+            }
+            if (_trayShowItem != null)
+            {
+                _trayShowItem.Text = english ? "Show Main Window" : "显示主窗口";
+            }
+            if (_trayExitItem != null)
+            {
+                _trayExitItem.Text = english ? "Exit Office" : "退出办公室";
+            }
+        }
+
+        private void HideToTray()
+        {
+            if (_hiddenToTray)
+            {
+                return;
+            }
+            _restoreWindowState = WindowState == FormWindowState.Maximized
+                ? FormWindowState.Maximized
+                : FormWindowState.Normal;
+            _hiddenToTray = true;
+            if (_windowDocker != null)
+            {
+                _windowDocker.SetOwnerMinimized(true);
+            }
+            ShowInTaskbar = false;
+            Hide();
+
+            if (!_trayHintShown && _trayIcon != null)
+            {
+                _trayHintShown = true;
+                try
+                {
+                    bool english = string.Equals(_currentLang, "en", StringComparison.Ordinal);
+                    _trayIcon.ShowBalloonTip(
+                        2200,
+                        english ? "God's Workhorse Office" : "上帝的牛马办公室",
+                        english
+                            ? "Still running in the system tray. Click the tray icon to restore the window."
+                            : "办公室仍在后台常驻。点击托盘图标即可恢复窗口。",
+                        ToolTipIcon.Info);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private void RestoreFromTray()
+        {
+            if (_closing)
+            {
+                return;
+            }
+            bool wasHidden = _hiddenToTray;
+            _hiddenToTray = false;
+            ShowInTaskbar = true;
+            Show();
+            if (WindowState == FormWindowState.Minimized)
+            {
+                WindowState = _restoreWindowState;
+            }
+            if (wasHidden && _windowDocker != null)
+            {
+                _windowDocker.SetOwnerMinimized(false);
+            }
+            Activate();
+            BringToFront();
+            ScheduleGeometrySync();
+            if (_windowDocker != null)
+            {
+                _windowDocker.RaiseActive();
+            }
+        }
+
+        private void ExitFromTray()
+        {
+            _allowExit = true;
+            Close();
         }
 
         private static string ResolveRepoRoot()
@@ -281,6 +420,7 @@ namespace AgentHubShell
                     Text = string.Equals(lang, "en", StringComparison.OrdinalIgnoreCase)
                         ? "God's Workhorse Office — AgentHub Mesh"
                         : "上帝的牛马办公室 — AgentHub Mesh";
+                    ApplyTrayLanguage(lang);
                 }
                 else if (string.Equals(messageType, "wakeGemini", StringComparison.Ordinal))
                 {
@@ -551,10 +691,18 @@ namespace AgentHubShell
 
         protected override void WndProc(ref Message m)
         {
+            if (_wakeMessage != 0 && m.Msg == (int)_wakeMessage)
+            {
+                RestoreFromTray();
+                return;
+            }
             base.WndProc(ref m);
             const int WM_MOVE = 0x0003;
             const int WM_WINDOWPOSCHANGED = 0x0047;
-            if ((m.Msg == WM_MOVE || m.Msg == WM_WINDOWPOSCHANGED) && !_closing && _windowDocker != null)
+            if ((m.Msg == WM_MOVE || m.Msg == WM_WINDOWPOSCHANGED)
+                && !_closing
+                && !_hiddenToTray
+                && _windowDocker != null)
             {
                 _windowDocker.RefreshGeometry();
             }
@@ -562,10 +710,29 @@ namespace AgentHubShell
 
         private void OnFormClosing(object sender, FormClosingEventArgs args)
         {
+            if (!_allowExit && !_closing && args.CloseReason == CloseReason.UserClosing)
+            {
+                args.Cancel = true;
+                HideToTray();
+                return;
+            }
+            if (_closing)
+            {
+                return;
+            }
             _closing = true;
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+            }
             _pollTimer.Stop();
             _fastCaptureTimer.Stop();
             _geometryTimer.Stop();
+            _autoPrewarmTimer.Stop();
+            if (_windowDocker != null)
+            {
+                _windowDocker.SetOwnerMinimized(false);
+            }
             RestoreDockedWindows();
         }
 
@@ -670,6 +837,28 @@ namespace AgentHubShell
                 {
                     _windowDocker.Dispose();
                 }
+                if (_trayIcon != null)
+                {
+                    try
+                    {
+                        _trayIcon.Visible = false;
+                    }
+                    catch
+                    {
+                    }
+                    _trayIcon.Dispose();
+                    _trayIcon = null;
+                }
+                if (_trayMenu != null)
+                {
+                    _trayMenu.Dispose();
+                    _trayMenu = null;
+                }
+                if (_trayBoldFont != null)
+                {
+                    _trayBoldFont.Dispose();
+                    _trayBoldFont = null;
+                }
                 if (_appIcon != null)
                 {
                     _appIcon.Dispose();
@@ -678,6 +867,9 @@ namespace AgentHubShell
             }
             base.Dispose(disposing);
         }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint RegisterWindowMessage(string lpString);
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(

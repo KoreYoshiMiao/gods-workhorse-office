@@ -14,7 +14,7 @@
   <p><em>God's Workhorse Office (AgentHub Mesh) — Six AI teammates in one window, plus zero-token mobile control from your phone.</em></p>
   <p>
     <a href="./README.md">English</a> ·
-    <a href="./docs/RELEASE_NOTES_v0.1.6.md">v0.1.6 更新日志</a> ·
+    <a href="./docs/RELEASE_NOTES_v0.1.7.md">v0.1.7 更新日志</a> ·
     <a href="#-下载与安装">快速下载</a> ·
     <a href="#-手机--ipad-远程指挥零额外-token">手机端怎么用</a> ·
     <a href="./DEPLOY_FOR_AGENT.md">让 AI 帮你装</a> ·
@@ -36,6 +36,7 @@
 - **出门用手机 / iPad 照样指挥**：通过 Happy 手机端实时看房间、发消息、`+` 传图、换总指挥，**额外消耗 0 Token**；
 - **双原版桌面端原生协同（v0.1.6 新默认主通道）**：Gemini 桌面端与 Meta Muse 桌面端直接接管派单，8086 网页桥与 47822 多员工池作为无缝备选与专项分流；
 - **统一远程 MCP 网关（`:47881`）**：洁净室 OAuth 2.1（PKCE S256）+ 一次性 PIN，任何远端客户端都能安全接入你的本机办公室；
+- **v0.1.7 工作台进化**：房间生命周期与智能排序、可折叠 **Git Diff 审阅抽屉**、**Git Worktree 隔离工作区**、**统一审批与定时自动化中心**（含手机端零 Token 审批）、**最小化到系统托盘**；
 - **盘活免费额度 + 自动防烧钱**：直接调用你已登录的 Gemini 与 Muse 免费周额度（生图/生视频自动落盘到本地），Muse 用到 **95%** 自动刹车，分文不动付费余额。
 
 | 你是谁 | 打开即用的爽点 |
@@ -109,8 +110,8 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 5. **Meta Muse 桌面端：异步收件箱 + 只读镜像 + 95% 硬熔断**  
    新增 **`office_inbox` 异步收件箱**（`office_pull_inbox` / `office_complete_inbox`）与**自动唤醒预热**，派单前自动拉起并唤醒桌面端；**`MuseWatcher`** 以只读方式镜像本地 SQLite，把 Muse 的任务与雷达文件实时同步到 **「📡 Muse 雷达与任务」** 房间并推送到手机 Happy；子岗位支持多员工路由 `@小缪:handle` / `@muse:handle`；**95% 周额度硬熔断**继续兜底，绝不动你的付费余额。Windows 侧另新增独立的「Muse 桌面端」（英文 **Muse Desktop**）**原生无边框贴合页签**，支持贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），同时保留原有 **Muse4AI** 与 **Happy** 页签一键切换，后台继续保持驻留预热。
 
-6. **全量 6 套单测（58 个测试用例）覆盖 + 开箱即用的全中文体验**  
-   新增桌面桥、收件箱、Muse 镜像、远程网关等测试，**6 套单测共 58 个用例全绿**（`npm test` 一键跑完）；同时保留 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复，以及 Chrome / Electron 后台防休眠加固。
+6. **全量 13 套单测（180 个测试用例）覆盖 + 开箱即用的全中文体验**  
+   新增房间生命周期、Git Diff、消息队列、Worktree 隔离、审批与自动化中心及工作台 UI 辅助等 7 套新测试，**13 套单测共 180 个用例全绿**（`npm test` 一键跑完）；同时保留 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复，以及 Chrome / Electron 后台防休眠加固。
 
 <p align="center">
   <img src="./docs/images/safety.webp" alt="95% 免费周额度熔断护盾" width="760" />
@@ -133,16 +134,16 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 | **① 集合体一体化版（All-in-One）** | **一个安装包全配齐**：内置总指挥室 + 全中文 Happy Desktop（自动下载官方 `happy-agent`）+ 全中文 Muse4AI + 内置 Gemini 浏览器，打开即用。 | **大多数 Windows 用户**，以及所有 **macOS（M 芯片 / Intel）用户**。 |
 | **② Windows 轻量包版（Lite）** | **不到 270 KB 的超轻原生壳**：不重复打包，直接无边框贴合你电脑上**已经装好**的 Happy、Meta Muse 桌面端、Muse4AI 与 Gemini 桌面端（或 Chrome），启动秒开、几乎不占内存。 | 电脑上已经装齐工具、追求极致轻量的 **Windows 进阶用户**。 |
 
-### `v0.1.6` 对应文件一览
+### `v0.1.7` 对应文件一览
 
 | 你的电脑 | 下载这个文件 |
 |---|---|
-| **Windows（推荐，开箱即用安装版）** | `Gods.Workhorse.Office.Setup.0.1.6.exe`（约 150 MB） |
-| **Windows（免安装绿色便携版）** | `Gods.Workhorse.Office-0.1.6-win.zip`（解压后双击 `Gods Workhorse Office.exe`） |
-| **Mac · Apple Silicon（M1 / M2 / M3 / M4）** | `Gods.Workhorse.Office-0.1.6-arm64.dmg`（推荐）或 `arm64-mac.zip` |
-| **Mac · Intel 芯片** | `Gods.Workhorse.Office-0.1.6.dmg`（推荐）或 `-mac.zip` |
-| **Windows 轻量包（完整便携包）** | `gods-workhorse-office-lite-win-x64-v0.1.6.zip`（约 10.6 MB） |
-| **Windows 轻量壳（已有仓库仅升级外壳）** | `AgentHubShell-v0.1.6.exe`（`<270 KB`，替换 `shell-win\bin\AgentHubShell.exe`） |
+| **Windows（推荐，开箱即用安装版）** | `Gods.Workhorse.Office.Setup.0.1.7.exe`（约 150 MB） |
+| **Windows（免安装绿色便携版）** | `Gods.Workhorse.Office-0.1.7-win.zip`（解压后双击 `Gods Workhorse Office.exe`） |
+| **Mac · Apple Silicon（M1 / M2 / M3 / M4）** | `Gods.Workhorse.Office-0.1.7-arm64.dmg`（推荐）或 `arm64-mac.zip` |
+| **Mac · Intel 芯片** | `Gods.Workhorse.Office-0.1.7.dmg`（推荐）或 `-mac.zip` |
+| **Windows 轻量包（完整便携包）** | `gods-workhorse-office-lite-win-x64-v0.1.7.zip`（约 10.6 MB） |
+| **Windows 轻量壳（已有仓库仅升级外壳）** | `AgentHubShell-v0.1.7.exe`（`<270 KB`，替换 `shell-win\bin\AgentHubShell.exe`） |
 
 > **首次打开小贴士**：
 > - **集合体版首次点「Happy」标签**：若本机还没装 `happy-agent`，应用会自动从官方仓库下载并校验，等中文进度条走完就能直接用。
@@ -158,6 +159,20 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 先体检环境，缺什么装什么，生成本地配置，最后跑通验证。
 遇到登录、验证码、付款环节，停下来问我，不要自己往下走。
 ```
+
+---
+
+## 核心亮点总览（v0.1.7）
+
+6 大亮点：严格 `@` 点名 + 双向防环、双原版桌面端原生协同、统一远程 MCP 网关与洁净室 OAuth 2.1、Gemini 桌面端增强、Meta Muse 桌面端增强，以及 v0.1.7 工作台进化（房间生命周期、Git Diff 抽屉、Worktree 隔离、审批与定时自动化中心、系统托盘）与 13 套单测 / 180 个用例。
+
+## 🧩 v0.1.7 工作台能力一览
+
+- **房间生命周期**：置顶 / 归档 / 取消归档、批量清理、`hub/data/archives/` Markdown 快照导出，自动归档与自动清理策略可配置，新消息或派单自动唤醒归档房间。
+- **Git Diff 审阅抽屉**：可折叠右侧抽屉，逐文件查看改动，一键把 diff 引用给引擎复审，填写提交信息后直接提交。
+- **Git Worktree 隔离**：新建房间绑定独立分支与工作目录，互不踩踏；支持查看分支状态与一键合并并归档，脏工作区保护、冲突自动中止。
+- **统一审批与自动化中心**：待处理 / 定时自动化 / 已处理历史三页签，顶部实时 SSE 角标，第 8 个 MCP 工具 `office_request_approval`，60 秒调度器驱动定时任务，手机 Happy 零 Token 审批。
+- **系统托盘**：关闭即最小化，托盘双击或菜单恢复，彻底退出需在托盘菜单确认；Windows 单实例 `AgentHubShell_WakeFromTray` 唤醒，停靠窗口零漏出。
 
 ---
 
@@ -200,7 +215,7 @@ bash services/muse-quota-guard/register-autostart.sh
 # 卸载时追加 --uninstall
 ```
 
-**跑测试（6 套单测 / 58 个用例）：**
+**跑测试（13 套单测 / 180 个用例）：**
 ```bash
 npm test
 ```
@@ -220,6 +235,11 @@ npm test
 - **Meta Muse 桌面端异步收件箱 + 只读镜像（`hub/lib/desktop-inbox.mjs` + `hub/lib/muse-watcher.mjs`）+ Windows 原生贴合页签**：`office_inbox` 队列在桌面端繁忙或前台护栏命中时自动接住任务，由 Meta Muse 定时任务或 `office_pull_inbox` 接单、`office_complete_inbox` 回传；`MuseWatcher` 用 `node:sqlite` 以 `readOnly` 打开本地 `muse.sqlite`，只读镜像任务与雷达文件（`memory/YYYY-MM-DD.md`、`workspace/hotspot-radar/daily-brief/*.md`），同步进 **「📡 Muse 雷达与任务」** 房间并推送手机 Happy；子岗位多员工路由 `@小缪:handle` / `@muse:handle` 直连 47822 多员工池；Windows 侧新增独立的「Muse 桌面端」（**Muse Desktop**）原生无边框贴合页签，贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），原有 **Muse4AI** 与 **Happy** 页签一键切换照旧，后台保持驻留预热。
 - **95% 周额度硬熔断（`services/muse-quota-guard/`）**：桌面端与 47822 多员工池共用同一把熔断锁，只读本地状态、不额外发请求，到 95% 立即拦截写入并中文提醒。
 - **双向防环（`hub/server.mjs`）**：每次派单携带 `traceId` / `hopCount` / `visitedEngines`；`hopCount` 达上限或目标引擎已在 `visitedEngines` 中时拒绝执行并回执原因，跨引擎接力不会无限循环。
+- **房间生命周期与智能排序（`hub/lib/rooms.mjs`）**：`RoomStore` 串行化全部房间变更，按「🧭 主调度室 → 置顶房间 → 活跃房间」的最新更新倒序输出摘要，归档房间沉底；归档时导出 Markdown 快照到 `hub/data/archives/`；`DEFAULT_LIFECYCLE_POLICY` 控制自动归档（默认 3 天）、活跃房间上限（15）、归档自动导出与默认关闭的自动清理，并保护主调度室 / 置顶房间 / Muse 雷达房间。
+- **Git Diff 审阅与 Worktree 隔离（`hub/lib/git-diff.mjs` + `hub/lib/worktree.mjs`）**：Diff 抽屉读取 `GET /api/rooms/:id/git/status` 与 `/git/diff`，可把单文件 diff 生成复审提示词引用给引擎，或经 `/git/commit` 直接提交；Worktree 面板经 `/api/rooms/:id/worktree`、`/worktree/merge-archive` 查看分支状态并一键合并归档，合并前校验主仓库脏工作区，冲突自动中止回收。
+- **工作台交互升级（`ui/command-palette.js` + `ui/room-queue.js` + `ui/diff-drawer.js` + `ui/worktree-panel.js`）**：`Ctrl+K` 命令面板按快捷动作 / 房间 / 归档房间 / 引擎分组；每房间独立消息队列串行派单；`POST /api/rooms/:id/fork` 分叉对话；侧边栏状态筛选与运行中 / 待关注状态环，任务完成桌面通知。
+- **统一审批与定时自动化中心（`hub/lib/approval-center.mjs` + `ui/approval-center.js`）**：`/api/approvals`（审批创建 / 决定 / 待办理 action）与 `/api/automations`（定时任务增删改 / 立即执行）统一聚合 `desktopInbox` 待领取任务与 Muse 额度告警；顶栏 SSE 角标实时刷新，60 秒调度器串行执行到期任务；第 8 个 MCP 工具 `office_request_approval` 供任意引擎发起人工拍板；精简快照（≤ 80 KiB）经 Happy Artifact KV 下发，手机端零 Token 审批。
+- **最小化到系统托盘（`shell-win/` + `shell-electron/`）**：关闭主窗即最小化到托盘，托盘双击恢复、右键菜单恢复 / 彻底退出；Windows 注册 `AgentHubShell_WakeFromTray` 消息做单实例唤醒，双壳停靠窗口在最小化时统一隐藏、恢复时重新收拢。
 - **Windows `<270 KB` 原生无边框贴合（`shell-win/`）**：使用系统自带 `csc.exe` 本地编译，不跨进程 `SetParent`、不改 `WS_POPUP`，改用 `SetWindowRgn` + `GWLP_HWNDPARENT` + `PerMonitorV2` 实现 6 页签零白屏、零多余任务栏图标的原生贴合；主壳最小化/拖动时通过 `SetOwnerMinimized` 与 `RefreshGeometry` 自动收拢并隐藏后台停靠窗（零裸露漂浮窗），并自带 Chrome / Electron 后台防节流启动参数。
 - **零额外 Token 手机同步（`hub/lib/happy-sync.mjs`）**：直连本机 `happy-agent` 管道/Socket，仅用 Artifact KV 与 SSE 通道完成双向房间/消息/总指挥/图片指令同步，自动上传 `assets/icon.png` 作为封面 Logo，支持环境变量 `AGENTHUB_HAPPY_SYNC=0` 一键关闭。
 - **双层防绕过可视化中枢（`hub/server.mjs` + `hub/lib/cospan-watcher.mjs`）**：提供标准 Streamable HTTP MCP（`http://127.0.0.1:47880/mcp`）与零依赖 CLI `scripts/office-dispatch.mjs`；同时通过 `scripts/install-office-rules.mjs` 写入引导规则，并以 3 秒增量镜像按 `cwd` 精准承接绕过 47880 的任务，绝不串房。
@@ -244,7 +264,14 @@ npm test
 
 ## 版本更新与路线图
 
-- **🎉 v0.1.6（当前版本 · 双原版桌面端原生协同 & 统一远程 MCP 网关）**
+- **🎉 v0.1.7（当前版本 · 工作台进化 & 系统托盘）**
+  - 🗂️ **房间生命周期与智能排序**：按最新更新倒序（🧭 主调度室置顶 → 置顶房间倒序 → 活跃房间倒序），支持置顶 / 归档 / 取消归档、批量清理与 `hub/data/archives/` Markdown 快照导出，可配置自动归档 / 自动清理策略，新消息或派单自动重新唤醒归档房间；
+  - 🖥️ **工作台交互升级与 Git Diff 审阅**：侧边栏状态筛选（全部 / 运行中 / 未读 / 置顶）、运行中 / 待关注状态环、`Ctrl+K` 命令面板、任务完成桌面通知、每房间独立消息队列、对话分叉（`POST /api/rooms/:id/fork`），以及可折叠右侧 Git Diff 审阅抽屉（支持审阅提示词注入与直接提交）；
+  - 🌿 **Git Worktree 隔离工作区**：新建房间可绑定独立 Git Worktree 分支，查看分支状态、一键合并并归档（内置脏工作区保护与冲突自动中止）；
+  - ✅ **统一审批 / 待办与定时自动化中心 + 手机同步**：顶部实时 SSE 角标、待处理 / 定时自动化 / 已处理历史三页签、60 秒调度器、新增第 8 个 MCP 工具 `office_request_approval`，以及 Happy 手机端零 Token 审批抽屉同步；
+  - 🪟 **最小化到系统托盘**：关闭即最小化、托盘双击 / 菜单恢复与彻底退出、Windows 单实例唤醒互斥量（`AgentHubShell_WakeFromTray`），`shell-win` 与 `shell-electron` 双壳停靠窗口零漏出隐藏；
+  - 🧪 **质量与单测升级**：从 6 套 / 58 个用例扩展到 **13 套单测 / 180 个测试用例全绿**，CI 补齐全部新增 UI 模块语法检查与零泄露隐私扫描。
+- **v0.1.6（双原版桌面端原生协同 & 统一远程 MCP 网关）**
   - 🖥️ **双原版桌面端默认主通道**：Gemini 桌面端与 Meta Muse 桌面端原生协同，8086 网页桥（`@网页gemini`）与 47822 多员工池（`@muse-ops`）作为无缝备选与专项分流；
   - 🔐 **统一远程 MCP 网关（`:47881`）**：洁净室 OAuth 2.1（PKCE S256）+ 一次性 PIN、Secret Shield 出站脱敏、Tailscale Funnel 支持；
   - 🖼️ **Gemini 桌面端增强**：任务模式、图片/视频（`.png` / `.mp4`）自动落盘 `pictures/gemini/`、原「Gemini 网页端」页签更名「Gemini 桌面端」（**Gemini Desktop**，状态绿点联动 `Gemini.exe` 进程与网页桥）、原生无边框贴合 `Gemini.exe`（排除 540×500 迷你小窗、支持隐藏主窗兜底、`AGENTHUB_GEMINI_MODE=chrome` 可回退）；

@@ -14,7 +14,7 @@
   <p><em>上帝的牛马办公室（AgentHub Mesh）— 六位 AI 同窗待命，@ 谁谁干活，手机随时零 Token 远程指挥。</em></p>
   <p>
     <a href="./README_zh.md">简体中文</a> ·
-    <a href="./docs/RELEASE_NOTES_v0.1.6.md">v0.1.6 Release Notes</a> ·
+    <a href="./docs/RELEASE_NOTES_v0.1.7.md">v0.1.7 Release Notes</a> ·
     <a href="#-download--install">Download</a> ·
     <a href="#2--control-from-your-phone--ipad-v014--zero-extra-tokens">Mobile Guide</a> ·
     <a href="./DEPLOY_FOR_AGENT.md">Agent Auto-Deploy</a> ·
@@ -36,6 +36,7 @@ Using **DeepSeek**, **Codex**, **Claude Code**, **Gemini**, **Antigravity**, and
 - **Control from your phone / iPad**: Open Happy on your phone to browse rooms, send prompts, upload photos (`+`), and switch the active commander with **0 extra LLM tokens**;
 - **Dual native desktop collaboration (`v0.1.6` default primary channel)**: Gemini Desktop and Meta Muse Desktop take dispatches directly, while the 8086 web bridge and the 47822 multi-employee pool stay as seamless fallbacks and specialist lanes;
 - **Unified remote MCP gateway (`:47881`)**: clean-room OAuth 2.1 (PKCE S256) + one-time PIN so any remote client can safely reach your local office;
+- **v0.1.7 workbench upgrade**: room lifecycle & smart sorting, a collapsible **Git Diff review drawer**, **Git Worktree isolation**, a **unified approval & scheduled automation center** (with zero-token phone approvals), and **minimize to system tray**;
 - **Unlock free quotas safely**: Turn your logged-in Gemini & Meta Muse quotas into local tools (saving generated images & videos straight to disk), with a **95% weekly free-quota circuit breaker** that never touches your paid balance.
 
 | Who You Are | Instant Wins |
@@ -109,8 +110,8 @@ In `v0.1.6`, **Gemini Desktop** and **Meta Muse Desktop** become the default pri
 5. **Meta Muse Desktop: Async Inbox + Read-Only Mirror + 95% Hard Fuse**  
    Adds an **`office_inbox` async inbox** (`office_pull_inbox` / `office_complete_inbox`) and **auto-wake prewarm**, so the desktop app is launched and woken before dispatch. **`MuseWatcher`** mirrors local SQLite in read-only mode, syncing Muse tasks and radar files into the **「📡 Muse 雷达与任务」** room and straight to your phone via Happy. Sub-roles support multi-employee routing via `@小缪:handle` / `@muse:handle`. The **95% weekly quota hard circuit-breaker** still protects your never-expiring paid balance. On Windows, an independent **Muse Desktop** (「Muse 桌面端」) native borderless tab docks the official Meta Muse desktop app (`Muse.Root.exe`, excluding the 100×72 topmost floating orb by window class and style), while the existing **Muse4AI** and **Happy** tabs keep one-click switching and stay resident prewarmed in the background.
 
-6. **Full 6-Suite Unit Coverage (58 Test Cases) + Bilingual Polish**  
-   New suites cover the desktop bridge, inbox, Muse mirror and remote gateway — **6 suites / 58 test cases, all green** (`npm test`). Also retained: full Simplified Chinese localization for **Muse4AI** (2,386 strings) & **Happy Desktop** (2,821 strings / 99.56%), instant **`中 / EN`** UI toggle, Light/Dark/System themes, one-click health check & repair, and background anti-throttling so Gemini & extensions stay responsive even while minimized.
+6. **Full 13-Suite Unit Coverage (180 Test Cases) + Bilingual Polish**  
+   Seven new suites cover room lifecycle, Git diff, the per-room message queue, Worktree isolation, the approval & automations center and the workbench UI helpers — **13 suites / 180 test cases, all green** (`npm test`). Also retained: full Simplified Chinese localization for **Muse4AI** (2,386 strings) & **Happy Desktop** (2,821 strings / 99.56%), instant **`中 / EN`** UI toggle, Light/Dark/System themes, one-click health check & repair, and background anti-throttling so Gemini & extensions stay responsive even while minimized.
 
 <p align="center">
   <img src="./docs/images/safety.webp" alt="95% Weekly Quota Guard" width="760" />
@@ -133,16 +134,16 @@ Grab the latest build from **Assets** on the GitHub **[Releases](https://github.
 | **1. All-in-One Edition** | **One installer with everything bundled**: Command Room + embedded Happy Desktop (auto-downloads official `happy-agent`) + embedded Muse4AI + built-in Gemini browser. | **Most Windows users** and all **macOS (Apple Silicon & Intel) users**. |
 | **2. Windows Lite Edition** | **`<270 KB` native Windows shell**: borderlessly docks your **already installed** Happy, Meta Muse Desktop, Muse4AI, and Gemini Desktop (or Chrome) with instant startup and minimal RAM. | **Windows power users** who already maintain local apps and want ultra-lightweight docking. |
 
-### `v0.1.6` Package Guide
+### `v0.1.7` Package Guide
 
 | Your Machine | Download This File |
 |---|---|
-| **Windows (Recommended Installer)** | `Gods.Workhorse.Office.Setup.0.1.6.exe` (~150 MB) |
-| **Windows (Portable, No Install)** | `Gods.Workhorse.Office-0.1.6-win.zip` (extract & run `Gods Workhorse Office.exe`) |
-| **Mac · Apple Silicon (M1 / M2 / M3 / M4)** | `Gods.Workhorse.Office-0.1.6-arm64.dmg` (recommended) or `arm64-mac.zip` |
-| **Mac · Intel** | `Gods.Workhorse.Office-0.1.6.dmg` (recommended) or `-mac.zip` |
-| **Windows Lite (Full Portable Pack)** | `gods-workhorse-office-lite-win-x64-v0.1.6.zip` (~10.6 MB) |
-| **Windows Lite Shell Only (Existing Repo)** | `AgentHubShell-v0.1.6.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
+| **Windows (Recommended Installer)** | `Gods.Workhorse.Office.Setup.0.1.7.exe` (~150 MB) |
+| **Windows (Portable, No Install)** | `Gods.Workhorse.Office-0.1.7-win.zip` (extract & run `Gods Workhorse Office.exe`) |
+| **Mac · Apple Silicon (M1 / M2 / M3 / M4)** | `Gods.Workhorse.Office-0.1.7-arm64.dmg` (recommended) or `arm64-mac.zip` |
+| **Mac · Intel** | `Gods.Workhorse.Office-0.1.7.dmg` (recommended) or `-mac.zip` |
+| **Windows Lite (Full Portable Pack)** | `gods-workhorse-office-lite-win-x64-v0.1.7.zip` (~10.6 MB) |
+| **Windows Lite Shell Only (Existing Repo)** | `AgentHubShell-v0.1.7.exe` (`<270 KB`, replaces `shell-win\bin\AgentHubShell.exe`) |
 
 > **First-Launch Tips:**
 > - **Happy tab on a fresh machine**: The All-in-One app automatically downloads and SHA-256 verifies official `happy-agent` from `slopus/happy-agent` — just wait for the progress bar.
@@ -158,6 +159,20 @@ Read DEPLOY_FOR_AGENT.md in this repo and deploy agenthub-mesh on this machine.
 Check the environment, install missing pieces, generate local config, and verify.
 Stop and ask me whenever a login, CAPTCHA, or payment step is required.
 ```
+
+---
+
+## Highlights at a Glance (`v0.1.7`)
+
+Six highlights: strict `@mention` routing + loop protection, dual native desktop collaboration, the unified remote MCP gateway with clean-room OAuth 2.1, Gemini Desktop enhancements, Meta Muse Desktop enhancements, and the v0.1.7 workbench upgrade (room lifecycle, Git Diff drawer, Worktree isolation, approval & automations center, system tray) with 13 suites / 180 test cases.
+
+## 🧩 New in the v0.1.7 Workbench
+
+- **Room lifecycle**: pin / archive / unarchive, bulk cleanup, Markdown snapshot export into `hub/data/archives/`, configurable auto-archive & auto-delete policy, and automatic re-wake on new message or dispatch.
+- **Git Diff review drawer**: collapsible right-hand drawer showing per-file diffs, one-click review-prompt injection to an engine, and direct commit with a message.
+- **Git Worktree isolation**: bind a dedicated branch and working directory when creating a room, inspect branch state, merge-and-archive in one click, with dirty-working-tree protection and automatic abort on conflict.
+- **Unified approval & automations center**: Pending / Scheduled automations / History tabs, live SSE badge, the 8th MCP tool `office_request_approval`, a 60-second scheduler, and zero-token phone approvals via Happy.
+- **System tray**: close-to-tray, double-click or menu restore, confirm-to-exit; Windows single-instance `AgentHubShell_WakeFromTray` wake with zero-leak docked windows.
 
 ---
 
@@ -200,7 +215,7 @@ bash services/muse-quota-guard/register-autostart.sh
 # Append --uninstall to remove
 ```
 
-**Run the test suites (6 suites / 58 cases):**
+**Run the test suites (13 suites / 180 cases):**
 ```bash
 npm test
 ```
@@ -220,6 +235,11 @@ See [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) for the full end-to-end ver
 - **Meta Muse Desktop Async Inbox + Read-Only Mirror (`hub/lib/desktop-inbox.mjs` + `hub/lib/muse-watcher.mjs`) + Windows Native Dock Tab**: The `office_inbox` queue catches tasks when the desktop app is busy or the foreground guard fires, letting a Meta Muse scheduled task (or `office_pull_inbox` / `office_complete_inbox`) pick them up and reply. `MuseWatcher` opens local `muse.sqlite` via `node:sqlite` in `readOnly` mode and mirrors tasks plus radar files (`memory/YYYY-MM-DD.md`, `workspace/hotspot-radar/daily-brief/*.md`) into the **「📡 Muse 雷达与任务」** room, synced to phone Happy; sub-role routing `@小缪:handle` / `@muse:handle` connects straight to the 47822 multi-employee pool. On Windows, an independent **Muse Desktop** (「Muse 桌面端」) native borderless tab docks the official Meta Muse desktop app (`Muse.Root.exe`, excluding the 100×72 topmost floating orb by window class and style), while the existing **Muse4AI** and **Happy** tabs keep one-click switching and remain resident prewarmed in the background.
 - **95% Weekly Quota Hard Fuse (`services/muse-quota-guard/`)**: Desktop and the 47822 multi-employee pool share one fuse lock; it reads local state only (no extra requests) and blocks writes at 95% with a Chinese notice.
 - **Bidirectional Loop Protection (`hub/server.mjs`)**: Every dispatch carries `traceId` / `hopCount` / `visitedEngines`; when `hopCount` hits the cap or a target already appears in `visitedEngines`, the dispatch is refused with an explicit reason — cross-engine relay chains can never loop forever.
+- **Room Lifecycle & Smart Sorting (`hub/lib/rooms.mjs`)**: `RoomStore` serializes every room mutation and sorts summaries by latest activity — 🧭 Command Room first, then pinned rooms, then active rooms — with archived rooms sunk to the bottom; archiving exports a Markdown snapshot into `hub/data/archives/`; `DEFAULT_LIFECYCLE_POLICY` drives auto-archive (3 days by default), the active-room cap (15), export-by-default on archive and an opt-in auto-delete, while protecting the Command Room, pinned rooms and the Muse radar room.
+- **Git Diff Review & Worktree Isolation (`hub/lib/git-diff.mjs` + `hub/lib/worktree.mjs`)**: the diff drawer reads `GET /api/rooms/:id/git/status` and `/git/diff`, can inject a single-file review prompt into an engine, or commit straight through `/git/commit`; the Worktree panel uses `/api/rooms/:id/worktree` and `/worktree/merge-archive` to inspect branch state and merge-and-archive in one click, validating a clean main repo first and aborting automatically on conflict.
+- **Workbench UX (`ui/command-palette.js` + `ui/room-queue.js` + `ui/diff-drawer.js` + `ui/worktree-panel.js`)**: `Ctrl+K` palette grouped into quick actions, rooms, archived rooms and engines; a per-room message queue serializes dispatches; `POST /api/rooms/:id/fork` forks a conversation; sidebar status filters and the running / needs-attention status ring; completion desktop notifications.
+- **Unified Approval & Automations Center (`hub/lib/approval-center.mjs` + `ui/approval-center.js`)**: `/api/approvals` (create / decide / inbox action) and `/api/automations` (create, update, delete, run-now) aggregate approvals, pending `desktopInbox` tasks and Muse quota alerts; the top-bar SSE badge updates live and a 60-second scheduler runs due automations serially; the 8th MCP tool `office_request_approval` lets any engine request a human decision; a compact snapshot (≤ 80 KiB) rides Happy Artifact KV to the phone for zero-token approvals.
+- **Minimize to System Tray (`shell-win/` + `shell-electron/`)**: closing the window minimizes to the tray; double-click restores, the context menu restores or fully exits; Windows registers the `AgentHubShell_WakeFromTray` window message for single-instance wake, and both shells hide docked windows on minimize and re-tuck them on restore.
 - **`<270 KB` Native Windows Borderless Docking (`shell-win/`)**: Compiles in ~2s via built-in `csc.exe`, avoids cross-process `SetParent` and `WS_POPUP` swapchain breakage by combining `SetWindowRgn`, `GWLP_HWNDPARENT`, and `PerMonitorV2` DPI tracking across all 6 tabs; handles minimize and drag cleanly via `SetOwnerMinimized` and `RefreshGeometry` (zero orphaned floating windows) with Chrome / Electron anti-throttling flags built in.
 - **Zero-Token Mobile Sync (`hub/lib/happy-sync.mjs`)**: Connects directly to the local `happy-agent` pipe/socket, syncs rooms, messages, commander state, and compressed photo uploads purely over Artifact KV + SSE, uploads `assets/icon.png` as the Artifact cover logo, and supports opt-out via `AGENTHUB_HAPPY_SYNC=0`.
 - **Two-Layer Transparent Dispatch (`hub/server.mjs` + `hub/lib/cospan-watcher.mjs`)**: Exposes Streamable HTTP MCP at `http://127.0.0.1:47880/mcp` and zero-dep CLI `scripts/office-dispatch.mjs`; pairs proactive rules (`scripts/install-office-rules.mjs`) with a 3-second `cwd`-scoped passive mirror so external delegations stay visible without mixing projects.
@@ -244,7 +264,14 @@ Shared login profiles and history are preserved by default; delete data folders 
 
 ## Changelog & Roadmap
 
-- **🎉 v0.1.6 (Current · Dual Native Desktop Collaboration & Unified Remote MCP Gateway)**
+- **🎉 v0.1.7 (Current · Workbench Upgrade & System Tray)**
+  - 🗂️ **Room lifecycle & smart sorting**: sorted by latest activity (🧭 Command Room first → pinned rooms → active rooms), with pin / archive / unarchive, bulk cleanup, Markdown snapshot export into `hub/data/archives/`, configurable auto-archive / auto-delete policy, and automatic re-wake on new message or dispatch;
+  - 🖥️ **Workbench UX & Git Diff review**: sidebar status filters (All / Running / Unread / Pinned), running / needs-attention status ring, `Ctrl+K` command palette, completion desktop notifications, per-room message queue, conversation fork (`POST /api/rooms/:id/fork`), plus a collapsible right-hand Git Diff drawer with review-prompt injection and direct commit;
+  - 🌿 **Git Worktree isolation**: bind a dedicated Git Worktree branch when creating a room, inspect branch state, merge-and-archive in one click with dirty-working-tree protection and automatic abort on conflict;
+  - ✅ **Unified approval & automations center + mobile sync**: live SSE badge in the top bar, Pending / Scheduled automations / History tabs, 60-second scheduler, the 8th MCP tool `office_request_approval`, and zero-token Happy mobile approval drawer sync;
+  - 🪟 **Minimize to system tray**: closing minimizes to tray, double-click / menu restore and full exit, Windows single-instance wake mutex (`AgentHubShell_WakeFromTray`), and zero-leak hiding of docked windows on both `shell-win` and `shell-electron`;
+  - 🧪 **Expanded quality gates**: from 6 suites / 58 cases to **13 suites / 180 test cases, all green**, with CI syntax checks for every new UI module and the zero-leak privacy scan.
+- **v0.1.6 (Dual Native Desktop Collaboration & Unified Remote MCP Gateway)**
   - 🖥️ **Dual native desktop as the default channel**: Gemini Desktop and Meta Muse Desktop collaborate natively, with the 8086 web bridge (`@网页gemini`) and the 47822 multi-employee pool (`@muse-ops`) as seamless fallbacks and specialist lanes;
   - 🔐 **Unified remote MCP gateway (`:47881`)**: clean-room OAuth 2.1 (PKCE S256) + one-time PIN, Secret Shield outbound redaction, Tailscale Funnel support;
   - 🖼️ **Gemini Desktop enhancements**: task mode, automatic `.png` / `.mp4` archiving into `pictures/gemini/`, the former 「Gemini 网页端」 tab renamed **Gemini Desktop** (「Gemini 桌面端」, status dot linked to both `Gemini.exe` and the web bridge), native borderless docking of `Gemini.exe` (excludes the 540×500 mini window, supports hiding the main window as fallback, `AGENTHUB_GEMINI_MODE=chrome` rollback);

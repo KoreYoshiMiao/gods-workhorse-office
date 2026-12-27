@@ -10,14 +10,14 @@
 
 import http from "node:http";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 import { EventHub } from "./lib/events.mjs";
 import { RoomStore, cleanContent } from "./lib/rooms.mjs";
+import { inspectRoomGitStatus, getRoomFileDiff, commitRoomChanges } from "./lib/git-diff.mjs";
 import {
   Router,
   HttpError,
@@ -38,10 +38,16 @@ import { createManagedToolEngine } from "./lib/managed-tool-engine.mjs";
 import { createRemoteGateway } from "./lib/remote-gateway.mjs";
 import { createDesktopInbox, DEFAULT_INBOX_FILE } from "./lib/desktop-inbox.mjs";
 import {
+  createRoomWorktree,
+  inspectRoomWorktree,
+  mergeRoomWorktree,
+  removeRoomWorktree,
+} from "./lib/worktree.mjs";
+import { createApprovalCenter } from "./lib/approval-center.mjs";
+import {
   getDesktopBridgeStatus,
   ensureDesktopAppReady,
   dispatchToDesktopAgent,
-  DEFAULT_RECEIPTS_DIR,
   relaunchGeminiWithAccessibility,
 } from "../services/desktop-agent-bridge/bridge.mjs";
 
@@ -130,6 +136,11 @@ const desktopInbox = createDesktopInbox({
   filePath: process.env.AGENTHUB_DESKTOP_INBOX_FILE || DEFAULT_INBOX_FILE,
 });
 
+// v0.2 P2B 统一审批中心 + 定时自动化调度（持久化到 hub/data/approvals.json）。
+const approvalCenter = createApprovalCenter({
+  filePath: process.env.AGENTHUB_APPROVALS_FILE || path.join(DATA_DIR, "approvals.json"),
+});
+
 const pluginService = new PluginService({
   repoRoot: REPO_ROOT,
   servicesRoot: path.join(REPO_ROOT, "services"),
@@ -148,7 +159,60 @@ const pluginService = new PluginService({
 });
 
 const activeCounts = new Map();
+const busyRoomCounts = new Map();
 const healthCache = { at: 0, value: null, pending: null };
+
+function getBusyRoomIds() {
+  return [...busyRoomCounts.entries()]
+    .filter(([, count]) => count > 0)
+    .map(([id]) => id);
+}
+
+function broadcastBusyRooms() {
+  eventHub.broadcastEvent("room_busy", {
+    type: "room_busy",
+    busyRoomIds: getBusyRoomIds(),
+    timestamp: new Date().toISOString(),
+  });
+}
+
+function runRoomMaintenanceAndBroadcast(options = {}) {
+  const result = roomStore.runMaintenance({
+    ...options,
+    activeRoomIds: options.activeRoomIds || getBusyRoomIds(),
+  });
+  if (!result.dryRun && (result.archived.length > 0 || result.purged.length > 0)) {
+    eventHub.broadcastEvent("room_list", {
+      type: "room_list",
+      action: "maintenance",
+      archivedCount: result.archivedCount,
+      activeCount: result.activeCount,
+      archivedIds: result.archived.map((r) => r.id),
+      purgedIds: result.purged.map((r) => r.id),
+      timestamp: new Date().toISOString(),
+    });
+  }
+  return result;
+}
+
+// 广播统一审批中心快照（SSE `approval_center`）。
+function broadcastApprovals() {
+  eventHub.broadcastEvent("approval_center", {
+    type: "approval_center",
+    ...approvalCenter.getSnapshot({ desktopInbox, health: healthCache.value }),
+    timestamp: new Date().toISOString(),
+  });
+}
+
+function broadcastRoomList(action, room) {
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action,
+    room,
+    roomId: room.id,
+    timestamp: new Date().toISOString(),
+  });
+}
 
 function applyMirrorAgentState(engine, state, summary) {
   if (!engine) return;
@@ -254,6 +318,46 @@ const happySync = new HappySyncBridge({
     eventHub.setCommander(normalized);
     return { commander: normalized };
   },
+  // Wave 2I-C 契约：手机端远程审批 / 收件箱动作 / 自动化执行。
+  approvalCenter,
+  onApprovalDecideCommand: async ({ approvalId, id, decision, note = "", actor = "mobile" }) => {
+    const approval = approvalCenter.decideApproval(approvalId || id, { decision, note, actor });
+    broadcastApprovals();
+    return { ok: true, approval };
+  },
+  onInboxActionCommand: async ({ taskId, action = "complete", note = "" } = {}) => {
+    const id = String(taskId || "").trim();
+    if (!id) throw new Error("缺少 taskId");
+    const normalized = String(action || "").trim().toLowerCase();
+    if (normalized === "complete" || normalized === "skip") {
+      const result = await desktopInbox.complete({
+        taskId: id,
+        status: normalized === "complete" ? "done" : "error",
+        summary: note || (normalized === "complete" ? "手机端已标记完成" : "手机端跳过"),
+      });
+      broadcastApprovals();
+      return result;
+    }
+    if (normalized === "retry" || normalized === "redispatch") {
+      const rows = desktopInbox.list({ limit: 100 }) || [];
+      const task = rows.find((item) => item && item.taskId === id);
+      if (!task) throw new Error(`收件箱任务不存在: ${id}`);
+      const target = pickPickupTarget(task.prompt);
+      const room = findRoomForAutomation(task.roomId) || roomStore.list()[0] || null;
+      if (!target || !room || room.archived) {
+        throw new Error(!target ? "无法识别目标任务引擎" : "找不到可用房间");
+      }
+      dispatchRoomMessage({ room, content: task.prompt || "", targetEngine: target, sender: "inbox-retry" }).catch(
+        (err) => console.warn("[hub] mobile inbox retry failed:", err?.message || err)
+      );
+      broadcastApprovals();
+      return { ok: true, dispatched: true, taskId: id, roomId: room.id, target };
+    }
+    throw new Error(`未知收件箱动作: ${String(action)}`);
+  },
+  onRunAutomationCommand: async ({ automationId, id } = {}) => {
+    return runAutomationById(automationId || id);
+  },
 });
 
 eventHub.addListener((event, payload) => happySync.onHubEvent(event, payload));
@@ -335,10 +439,6 @@ function parseMentionsWithChannels(content) {
     });
   }
   return ordered;
-}
-
-function parseMentions(content) {
-  return parseMentionsWithChannels(content).map((item) => item.id);
 }
 
 function inferChannelFromRawTarget(raw, normalizedId) {
@@ -818,8 +918,23 @@ async function checkMuseQuotaGuard(channelLabel = "小缪") {
   }
   if (quota.data?.blocked !== false) {
     const reason = quota.data?.blockReason || "周额度已达 95% 熔断保护";
+    const msg = `周额度已达 95% 熔断保护：${reason} 已阻止本次 @小缪（${channelLabel}）派单。`;
+    try {
+      approvalCenter.createApproval({
+        kind: "quota_alert",
+        title: "Muse 95% 周免费额度熔断保护",
+        summary: msg,
+        engine: "muse-ops",
+        severity: "critical",
+        source: "muse-quota-guard",
+        dedupeKey: "muse-quota-fuse",
+      });
+      broadcastApprovals();
+    } catch (approvalErr) {
+      console.warn("[hub] muse quota approval failed:", approvalErr?.message || approvalErr);
+    }
     return {
-      text: `周额度已达 95% 熔断保护：${reason} 已阻止本次 @小缪（${channelLabel}）派单。`,
+      text: msg,
       images: [],
       isError: true,
       blocked: true,
@@ -1356,7 +1471,7 @@ async function monitorLiveState() {
 const router = new Router();
 
 router.get("/api/state", async ({ res }) => {
-  sendJson(res, 200, eventHub.snapshot());
+  sendJson(res, 200, { ...eventHub.snapshot(), busyRoomIds: getBusyRoomIds() });
 });
 
 router.post("/api/state/commander", async ({ req, res }) => {
@@ -1386,17 +1501,59 @@ router.post("/api/update/apply", async ({ res }) => {
   sendJson(res, 200, await pluginService.applyUpdate());
 });
 
-router.get("/api/rooms", async ({ res }) => {
-  sendJson(res, 200, roomStore.list());
+router.get("/api/rooms", async ({ res, url }) => {
+  const includeArchived =
+    url.searchParams.get("includeArchived") === "1" ||
+    url.searchParams.get("status") === "all";
+  const onlyArchived =
+    url.searchParams.get("onlyArchived") === "1" ||
+    url.searchParams.get("status") === "archived";
+  sendJson(res, 200, roomStore.list({ includeArchived, onlyArchived }));
 });
 
 router.post("/api/rooms", async ({ req, res }) => {
   const body = await readJsonBody(req);
-  const room = roomStore.create({
-    name: body.name,
-    cwd: body.cwd,
-    members: body.members,
-  });
+  let room;
+  if (body?.useWorktree === true) {
+    const wt = await createRoomWorktree({
+      sourceCwd: body.cwd || REPO_ROOT,
+      roomName: body.name,
+      branchName: body.branchName || null,
+      baseBranch: body.baseBranch || null,
+    });
+    if (!wt?.ok || !wt.worktree) {
+      sendJson(res, 400, {
+        ok: false,
+        code: wt?.code || "WORKTREE_CREATE_FAILED",
+        error: wt?.error || "创建 worktree 失败",
+      });
+      return;
+    }
+    try {
+      room = roomStore.create({
+        name: body.name,
+        cwd: wt.worktree.worktreePath,
+        members: body.members,
+        pinned: Boolean(body.pinned),
+        worktree: wt.worktree,
+      });
+    } catch (err) {
+      // 房间创建失败：立刻回滚刚建的 worktree 与分支，避免留下孤儿目录。
+      try {
+        await removeRoomWorktree(wt.worktree, { deleteBranch: true, force: true });
+      } catch (cleanupErr) {
+        console.warn("[hub] worktree rollback failed:", cleanupErr?.message || cleanupErr);
+      }
+      throw err;
+    }
+  } else {
+    room = roomStore.create({
+      name: body.name,
+      cwd: body.cwd,
+      members: body.members,
+      pinned: Boolean(body.pinned),
+    });
+  }
   eventHub.broadcastEvent("room_list", {
     type: "room_list",
     action: "created",
@@ -1406,6 +1563,122 @@ router.post("/api/rooms", async ({ req, res }) => {
     timestamp: new Date().toISOString(),
   });
   sendJson(res, 201, room);
+});
+
+// Static /api/rooms/* routes MUST stay before parameterized /api/rooms/:id routes.
+router.get("/api/rooms/policy", async ({ res }) => {
+  sendJson(res, 200, {
+    ok: true,
+    policy: roomStore.getPolicy(),
+    stats: roomStore.getStats(),
+  });
+});
+
+router.patch("/api/rooms/policy", async ({ req, res }) => {
+  const body = await readJsonBody(req);
+  const policy = roomStore.updatePolicy(body);
+  let maintenance = null;
+  if (body?.runNow === true) {
+    maintenance = runRoomMaintenanceAndBroadcast({ dryRun: false });
+  }
+  sendJson(res, 200, {
+    ok: true,
+    policy,
+    maintenance,
+    stats: roomStore.getStats(),
+  });
+});
+
+router.post("/api/rooms/maintenance", async ({ req, res }) => {
+  const body = await readJsonBody(req);
+  const result = runRoomMaintenanceAndBroadcast({
+    dryRun: Boolean(body?.dryRun),
+    olderThanDays: body?.olderThanDays ?? null,
+    olderThanHours: body?.olderThanHours ?? null,
+    maxActive: body?.maxActive ?? null,
+    purgeArchivedDays: body?.purgeArchivedDays ?? null,
+  });
+  sendJson(res, 200, { ok: true, ...result });
+});
+
+router.post("/api/rooms/bulk-archive", async ({ req, res }) => {
+  const body = await readJsonBody(req);
+  const result = roomStore.bulkArchive(body?.ids, {
+    reason: typeof body?.reason === "string" ? body.reason : "bulk-cleanup",
+    exportSnapshot:
+      typeof body?.exportSnapshot === "boolean"
+        ? body.exportSnapshot
+        : roomStore.getPolicy().autoExportOnArchive,
+  });
+  if (result.archived.length > 0) {
+    eventHub.broadcastEvent("room_list", {
+      type: "room_list",
+      action: "archived",
+      archivedIds: result.archived.map((r) => r.id),
+      activeCount: result.activeCount,
+      archivedCount: result.archivedCount,
+      timestamp: new Date().toISOString(),
+    });
+  }
+  sendJson(res, 200, { ok: true, ...result });
+});
+
+router.post("/api/rooms/purge-archived", async ({ req, res }) => {
+  const body = await readJsonBody(req);
+  const result = roomStore.purgeArchived({
+    ids: Array.isArray(body?.ids) ? body.ids : null,
+    exportBeforeDelete:
+      typeof body?.exportBeforeDelete === "boolean"
+        ? body.exportBeforeDelete
+        : roomStore.getPolicy().autoExportOnArchive,
+  });
+  if (result.deleted.length > 0) {
+    eventHub.broadcastEvent("room_list", {
+      type: "room_list",
+      action: "removed",
+      purgedIds: result.deleted.map((r) => r.id),
+      activeCount: result.activeCount,
+      archivedCount: result.archivedCount,
+      timestamp: new Date().toISOString(),
+    });
+  }
+  sendJson(res, 200, { ok: true, ...result });
+});
+
+router.post("/api/rooms/:id/archive", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  const room = roomStore.archive(params.id, {
+    reason: typeof body?.reason === "string" ? body.reason : "manual",
+    exportSnapshot:
+      typeof body?.exportSnapshot === "boolean"
+        ? body.exportSnapshot
+        : roomStore.getPolicy().autoExportOnArchive,
+  });
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "archived",
+    room,
+    roomId: room.id,
+    timestamp: new Date().toISOString(),
+  });
+  sendJson(res, 200, { ok: true, room });
+});
+
+router.post("/api/rooms/:id/unarchive", async ({ res, params }) => {
+  const room = roomStore.unarchive(params.id);
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "unarchived",
+    room,
+    roomId: room.id,
+    timestamp: new Date().toISOString(),
+  });
+  sendJson(res, 200, { ok: true, room });
+});
+
+router.post("/api/rooms/:id/export", async ({ res, params }) => {
+  const exported = roomStore.exportRoomMarkdown(params.id, { writeFile: true });
+  sendJson(res, 200, { ok: true, ...exported });
 });
 
 router.patch("/api/rooms/:id", async ({ req, res, params }) => {
@@ -1434,6 +1707,177 @@ router.delete("/api/rooms/:id", async ({ res, params }) => {
 
 router.get("/api/rooms/:id/messages", async ({ res, params }) => {
   sendJson(res, 200, roomStore.messages(params.id));
+});
+
+router.post("/api/rooms/:id/fork", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  const room = roomStore.fork(params.id, body || {});
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "created",
+    room,
+    roomId: room.id,
+    source: "fork",
+    timestamp: new Date().toISOString(),
+  });
+  sendJson(res, 201, room);
+});
+
+router.get("/api/rooms/:id/git/status", async ({ res, params }) => {
+  const room = roomStore.require(params.id);
+  const result = await inspectRoomGitStatus(room.cwd);
+  sendJson(res, 200, result);
+});
+
+router.get("/api/rooms/:id/git/diff", async ({ res, params, url }) => {
+  const room = roomStore.require(params.id);
+  const filePath = url.searchParams.get("path") || "";
+  const staged = url.searchParams.get("staged") === "1";
+  const result = await getRoomFileDiff(room.cwd, filePath, { staged });
+  sendJson(res, result?.ok ? 200 : 400, result);
+});
+
+router.post("/api/rooms/:id/git/commit", async ({ req, res, params }) => {
+  const room = roomStore.require(params.id);
+  const body = await readJsonBody(req).catch(() => ({}));
+  const result = await commitRoomChanges(room.cwd, {
+    message: body?.message,
+    files: body?.files,
+  });
+  sendJson(res, result?.ok ? 200 : 400, result);
+});
+
+// ── 单房间 Worktree 路由（v0.2 P2A） ────────────────────────────────────────
+
+router.get("/api/rooms/:id/worktree", async ({ res, params }) => {
+  const room = roomStore.require(params.id);
+  const worktree = room.worktree || null;
+  if (!worktree) {
+    sendJson(res, 200, {
+      ok: true,
+      hasWorktree: false,
+      worktree: null,
+      status: { exists: false, status: "none" },
+    });
+    return;
+  }
+  let status;
+  try {
+    status = await inspectRoomWorktree(worktree);
+  } catch (err) {
+    status = {
+      ok: false,
+      exists: false,
+      status: "unknown",
+      error: err?.message || String(err),
+    };
+  }
+  sendJson(res, 200, { ok: true, hasWorktree: true, worktree, status });
+});
+
+router.post("/api/rooms/:id/worktree/merge-archive", async ({ req, res, params }) => {
+  const room = roomStore.require(params.id);
+  const body = await readJsonBody(req).catch(() => ({}));
+  if (!room.worktree) {
+    sendJson(res, 400, { ok: false, code: "NO_WORKTREE", error: "该房间没有关联的 worktree" });
+    return;
+  }
+  let mergeRes;
+  try {
+    mergeRes = await mergeRoomWorktree(room.worktree, body || {});
+  } catch (err) {
+    sendJson(res, 400, {
+      ok: false,
+      code: err?.code || "MERGE_FAILED",
+      error: err?.message || String(err),
+    });
+    return;
+  }
+  if (!mergeRes?.ok) {
+    sendJson(res, 400, {
+      ok: false,
+      code: mergeRes?.code || "MERGE_FAILED",
+      error: mergeRes?.error || "合并失败",
+      ...(mergeRes?.dirtyCount !== undefined ? { dirtyCount: mergeRes.dirtyCount } : {}),
+      ...(mergeRes?.conflictOutput ? { conflictOutput: mergeRes.conflictOutput } : {}),
+    });
+    return;
+  }
+  const mergedAt = new Date().toISOString();
+  const mergedWorktree = {
+    ...room.worktree,
+    status: "merged",
+    mergedAt,
+    mergeCommit: mergeRes.mergeCommit || null,
+  };
+  // 主调度室不可归档：直接以「更新 + 合并元数据」一次性落盘，避免 update → archive 之间
+  // 产生中间态（archive 抛错时元数据已被写成 archived=false 的过渡值）。
+  const isProtectedDefault = roomStore.isDefaultRoom(room);
+  let updated = roomStore.update(room.id, {
+    cwd: room.worktree.repoRoot,
+    worktree: mergedWorktree,
+    ...(isProtectedDefault ? {} : { archived: true }),
+  });
+  let archived = false;
+  if (isProtectedDefault) {
+    archived = false;
+  } else if (updated.archived === true) {
+    // update({ archived: true }) 已走 archive({ reason: "manual" })；补写 worktree-merged 归档原因。
+    try {
+      roomStore.archive(room.id, { reason: "worktree-merged" });
+      updated = roomStore.require(room.id);
+    } catch (err) {
+      console.warn("[hub] merge-archive: set archive reason failed:", err?.message || err);
+    }
+    archived = true;
+  } else {
+    try {
+      roomStore.archive(room.id, { reason: "worktree-merged" });
+      updated = roomStore.require(room.id);
+      archived = true;
+    } catch (err) {
+      console.warn("[hub] merge-archive: room archive failed:", err?.message || err);
+    }
+  }
+  broadcastRoomList("updated", updated);
+  sendJson(res, 200, { ok: true, room: updated, archived, result: mergeRes });
+});
+
+router.post("/api/rooms/:id/worktree/cleanup", async ({ req, res, params }) => {
+  const room = roomStore.require(params.id);
+  const body = await readJsonBody(req).catch(() => ({}));
+  if (!room.worktree) {
+    sendJson(res, 400, { ok: false, code: "NO_WORKTREE", error: "该房间没有关联的 worktree" });
+    return;
+  }
+  let cleanupRes;
+  try {
+    cleanupRes = await removeRoomWorktree(room.worktree, {
+      deleteBranch: Boolean(body?.deleteBranch),
+      force: Boolean(body?.force),
+    });
+  } catch (err) {
+    sendJson(res, 400, {
+      ok: false,
+      code: err?.code || "CLEANUP_FAILED",
+      error: err?.message || String(err),
+    });
+    return;
+  }
+  if (!cleanupRes?.ok) {
+    sendJson(res, 400, {
+      ok: false,
+      code: cleanupRes?.code || "CLEANUP_FAILED",
+      error: cleanupRes?.error || "清理 worktree 失败",
+    });
+    return;
+  }
+  const updated = roomStore.update(room.id, {
+    cwd: room.worktree.repoRoot,
+    worktree: { ...room.worktree, status: "removed" },
+  });
+  broadcastRoomList("updated", updated);
+  sendJson(res, 200, { ok: true, room: updated, result: cleanupRes });
 });
 
 async function dispatchRoomMessage({
@@ -1589,54 +2033,63 @@ async function dispatchRoomMessage({
     hopCount: Math.min(hopCount + 1, MAX_DISPATCH_HOPS),
     visitedEngines: [...new Set([...visitedEngines, ...targets])],
   };
-  const pendingMessages = targets.map((engine) => {
-    const pending = roomStore.appendMessages(room.id, [
-      {
-        role: "agent",
-        engine,
-        content: "",
-        replyToId: userMessage.id,
-        status: "pending",
-      },
-    ])[0];
-    eventHub.broadcastEvent("room_message", {
-      type: "room_message",
-      op: "append",
-      roomId: room.id,
-      roomName: room.name,
-      message: pending,
-      timestamp: new Date().toISOString(),
+  busyRoomCounts.set(room.id, (busyRoomCounts.get(room.id) || 0) + 1);
+  broadcastBusyRooms();
+  try {
+    const pendingMessages = targets.map((engine) => {
+      const pending = roomStore.appendMessages(room.id, [
+        {
+          role: "agent",
+          engine,
+          content: "",
+          replyToId: userMessage.id,
+          status: "pending",
+        },
+      ])[0];
+      eventHub.broadcastEvent("room_message", {
+        type: "room_message",
+        op: "append",
+        roomId: room.id,
+        roomName: room.name,
+        message: pending,
+        timestamp: new Date().toISOString(),
+      });
+      return pending;
     });
-    return pending;
-  });
 
-  const replies = await Promise.all(
-    pendingMessages.map((pendingMessage, index) => {
-      const entry = targetEntries[index];
-      const target = entry.id;
-      const basePrompt = buildTargetPrompt(content, quotedMessage, dispatchMode, target, room, {
-        traceId,
-        hopCount: nextTrace.hopCount,
-        visitedEngines: nextTrace.visitedEngines,
-      });
-      const enginePrompt =
-        targets.length > 1
-          ? `${basePrompt}\n\n[总指挥室路由约束：Hub 已并行通知所有被 @ 的引擎。你只代表 @${target} 自己作答，严禁替其他引擎发言，也禁止调用 cospan 或 office_dispatch 再次派发给其他引擎。]`
-          : basePrompt;
-      return executeEngineReply({
-        engine: target,
-        channel: entry.channel,
-        employeeHandle: entry.employeeHandle || null,
-        prompt: enginePrompt,
-        room,
-        pendingMessage,
-        userMessage,
-        trace: nextTrace,
-      });
-    })
-  );
+    const replies = await Promise.all(
+      pendingMessages.map((pendingMessage, index) => {
+        const entry = targetEntries[index];
+        const target = entry.id;
+        const basePrompt = buildTargetPrompt(content, quotedMessage, dispatchMode, target, room, {
+          traceId,
+          hopCount: nextTrace.hopCount,
+          visitedEngines: nextTrace.visitedEngines,
+        });
+        const enginePrompt =
+          targets.length > 1
+            ? `${basePrompt}\n\n[总指挥室路由约束：Hub 已并行通知所有被 @ 的引擎。你只代表 @${target} 自己作答，严禁替其他引擎发言，也禁止调用 cospan 或 office_dispatch 再次派发给其他引擎。]`
+            : basePrompt;
+        return executeEngineReply({
+          engine: target,
+          channel: entry.channel,
+          employeeHandle: entry.employeeHandle || null,
+          prompt: enginePrompt,
+          room,
+          pendingMessage,
+          userMessage,
+          trace: nextTrace,
+        });
+      })
+    );
 
-  return { userMessage, replies, traceId, hopCount: nextTrace.hopCount };
+    return { userMessage, replies, traceId, hopCount: nextTrace.hopCount };
+  } finally {
+    const nextBusy = (busyRoomCounts.get(room.id) || 1) - 1;
+    if (nextBusy <= 0) busyRoomCounts.delete(room.id);
+    else busyRoomCounts.set(room.id, nextBusy);
+    broadcastBusyRooms();
+  }
 }
 
 router.post("/api/mirror/ingest", async ({ req, res }) => {
@@ -1782,12 +2235,152 @@ router.post("/api/rooms/:id/send", async ({ req, res, params }) => {
 // Allows Antigravity, Codex, DSH, Claude Code, Happy, or OpenClaw to route all
 // cross-agent dispatches visibly through the Command Room UI in real time.
 
+// ── v0.2 P2B 统一审批 / 自动化调度辅助 ─────────────────────────────────────
+
+function findRoomForAutomation(roomId) {
+  const key = typeof roomId === "string" ? roomId.trim() : "";
+  if (!key) return null;
+  try {
+    return roomStore.require(key);
+  } catch {
+    return null;
+  }
+}
+
+function pickPickupTarget(prompt) {
+  const text = String(prompt || "");
+  if (/(?:@小缪|@muse|muse|小缪|Muse)/i.test(text)) return "muse";
+  if (/(?:@哈基米|@gemini|gemini|哈基米)/i.test(text)) return "gemini";
+  return null;
+}
+
+// 统一自动化执行器：定时轮询触发的所有 kind 都从这里走，保证单一执行路径。
+//   - room_maintenance : 房间归档/存档巡检（复用 runRoomMaintenanceAndBroadcast）
+//   - muse_radar       : MuseWatcher 单次扫描
+//   - inbox_reaper     : 桌面收件箱 pending / claimed 超过 15 分钟 -> 生成 dedupeKey=inbox-stale 审批
+//   - room_prompt      : 目标房间存在、未归档且不忙时，后台向房间派发自定义 prompt
+async function runAutomationById(id) {
+  const automation = approvalCenter.getAutomation(id);
+  if (!automation) {
+    return { ok: false, error: `自动化任务不存在: ${String(id)}` };
+  }
+  let ok = false;
+  let summary = "";
+  try {
+    switch (automation.kind) {
+      case "room_maintenance": {
+        const result = runRoomMaintenanceAndBroadcast({ dryRun: false });
+        ok = true;
+        summary = `归档 ${result.archivedCount} 个 / 活跃 ${result.activeCount} 个`;
+        break;
+      }
+      case "muse_radar": {
+        let scan = null;
+        try {
+          if (typeof museWatcher.scanOnce === "function") scan = await museWatcher.scanOnce();
+        } catch (err) {
+          scan = { ok: false, error: err?.message || String(err) };
+        }
+        ok = !scan || scan.ok !== false;
+        summary = ok ? "Muse 热点雷达扫描完成" : `Muse 热点雷达扫描失败: ${scan?.error || "unknown"}`;
+        break;
+      }
+      case "inbox_reaper": {
+        const now = Date.now();
+        const STALE_MS = 15 * 60 * 1000;
+        const stale = (desktopInbox.list({ limit: 100 }) || []).filter((item) => {
+          if (!item || (item.status !== "pending" && item.status !== "claimed")) return false;
+          const stamp = Date.parse(item.createdAt || "");
+          return Number.isFinite(stamp) && now - stamp > STALE_MS;
+        });
+        if (stale.length > 0) {
+          try {
+            approvalCenter.createApproval({
+              kind: "reminder",
+              title: `桌面收件箱有 ${stale.length} 条任务超时未完成`,
+              summary: stale
+                .map((item) => `${item.taskId}（${item.target}，${item.status}）`)
+                .join("；")
+                .slice(0, 2000),
+              severity: "high",
+              source: "automation",
+              dedupeKey: "inbox-stale",
+              payload: { taskIds: stale.map((item) => item.taskId) },
+            });
+          } catch (err) {
+            console.warn("[hub] inbox_reaper approval failed:", err?.message || err);
+          }
+        }
+        ok = true;
+        summary =
+          stale.length > 0
+            ? `发现 ${stale.length} 条超时未完成任务，已生成提醒审批`
+            : "收件箱无超时任务";
+        break;
+      }
+      case "room_prompt": {
+        const room = findRoomForAutomation(automation.roomId);
+        if (!room || room.archived) {
+          ok = false;
+          summary = `目标房间不存在或已归档: ${String(automation.roomId || "")}`;
+          break;
+        }
+        if ((busyRoomCounts.get(room.id) || 0) > 0) {
+          ok = false;
+          summary = `房间 ${room.name} 忙碌中，跳过本次派发`;
+          break;
+        }
+        const prompt = String(automation.prompt || "").trim();
+        if (!prompt) {
+          ok = false;
+          summary = "room_prompt 缺少 prompt";
+          break;
+        }
+        ok = true;
+        summary = `已向房间「${room.name}」派发定时 prompt`;
+        dispatchRoomMessage({
+          room,
+          content: prompt,
+          sender: automation.name || "automation",
+        }).catch((err) => {
+          console.warn("[hub] room_prompt automation dispatch failed:", err?.message || err);
+        });
+        break;
+      }
+      default: {
+        ok = false;
+        summary = `未知自动化类型: ${String(automation.kind || "")}`;
+        break;
+      }
+    }
+  } catch (err) {
+    ok = false;
+    summary = `执行失败: ${err?.message || String(err)}`;
+  }
+  try {
+    approvalCenter.recordAutomationRun(id, { ok, summary });
+  } catch (err) {
+    console.warn("[hub] recordAutomationRun failed:", err?.message || err);
+  }
+  broadcastApprovals();
+  return { ok, summary, id, kind: automation.kind };
+}
+
 const HUB_MCP_TOOLS = [
   {
     name: "office_list_rooms",
     description:
-      "List all rooms in God's Workhorse Office (AgentHub Mesh) Command Room so an agent can pick or inspect an active workspace room.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      "List rooms in God's Workhorse Office (AgentHub Mesh) Command Room sorted by latest activity so an agent can pick or inspect an active workspace room.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        includeArchived: {
+          type: "boolean",
+          description: "If true, include archived rooms in addition to active rooms",
+        },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "office_create_room",
@@ -1911,6 +2504,27 @@ const HUB_MCP_TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: "office_request_approval",
+    description:
+      "Create a pending approval / reminder entry in the unified Approval Center (v0.2 P2B) and broadcast it to desktop and mobile via SSE. Supports dedupeKey so repeated requests with the same key update the existing pending entry instead of duplicating it.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Approval title shown in the Approval Center" },
+        summary: { type: "string", description: "Optional detail / context for the operator" },
+        roomId: { type: "string", description: "Optional related room ID" },
+        severity: {
+          type: "string",
+          enum: ["low", "medium", "high", "critical"],
+          description: "Optional severity (default medium)",
+        },
+        dedupeKey: { type: "string", description: "Optional dedupe key for pending entries" },
+      },
+      required: ["title"],
+      additionalProperties: false,
+    },
+  },
 ];
 
 // 脱敏版网关状态：只保留布尔/计数/掩码字段，绝不回传明文 secret/token/PIN。
@@ -1960,7 +2574,7 @@ async function handleOfficeMcpToolCall(toolName, args = {}, ctx = {}) {
   const sourceTag = typeof safeCtx.source === "string" && safeCtx.source ? safeCtx.source : "mcp";
 
   if (toolName === "office_list_rooms") {
-    const rooms = roomStore.list();
+    const rooms = roomStore.list({ includeArchived: Boolean(toolArgs.includeArchived) });
     return { content: [{ type: "text", text: JSON.stringify(rooms, null, 2) }] };
   }
 
@@ -2048,6 +2662,26 @@ async function handleOfficeMcpToolCall(toolName, args = {}, ctx = {}) {
     return {
       content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
       structuredContent: result,
+    };
+  }
+
+  if (toolName === "office_request_approval") {
+    const title = typeof toolArgs.title === "string" ? toolArgs.title.trim() : "";
+    if (!title) throw new HttpError(400, "office_request_approval 缺少 title");
+    const approval = approvalCenter.createApproval({
+      kind: "approval",
+      title,
+      summary: typeof toolArgs.summary === "string" ? toolArgs.summary : "",
+      roomId: toolArgs.roomId || null,
+      severity: toolArgs.severity || "medium",
+      source: sourceTag,
+      dedupeKey: toolArgs.dedupeKey || null,
+    });
+    broadcastApprovals();
+    const payload = { ok: true, approval };
+    return {
+      content: [{ type: "text", text: JSON.stringify(payload, null, 2) }],
+      structuredContent: payload,
     };
   }
 
@@ -2141,7 +2775,7 @@ async function handleOfficeMcpToolCall(toolName, args = {}, ctx = {}) {
 function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) {
   if (roomId) return roomStore.require(roomId);
   if (roomName) {
-    const existing = roomStore.findByName(roomName);
+    const existing = roomStore.findByName(roomName, { includeArchived: true });
     if (existing) return existing;
     if (createRoom) {
       const created = roomStore.create({ name: roomName, cwd });
@@ -2171,10 +2805,178 @@ function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) 
   return roomStore.require(created.id);
 }
 
+// ── 统一审批中心与自动化调度路由（v0.2 P2B） ────────────────────────────────
+// 静态路径（/api/approvals/snapshot、/api/approvals/inbox/:taskId/action、/api/automations）
+// 必须排在参数化 /api/approvals/:id/decide、/api/automations/:id 之前。
+
+function approvalErrorStatus(err, fallback = 400) {
+  const status = Number(err?.statusCode) || fallback;
+  return status >= 400 && status < 600 ? status : fallback;
+}
+
+router.get("/api/approvals/snapshot", async ({ res }) => {
+  sendJson(res, 200, approvalCenter.getSnapshot({ desktopInbox, health: healthCache.value }));
+});
+
+router.get("/api/approvals", async ({ res, url }) => {
+  const limit = url.searchParams.get("limit");
+  if (limit !== null || url.searchParams.get("status")) {
+    sendJson(res, 200, {
+      ok: true,
+      approvals: approvalCenter.listApprovals({
+        status: url.searchParams.get("status") || null,
+        limit: limit === null ? 50 : Number(limit) || 50,
+      }),
+    });
+    return;
+  }
+  sendJson(res, 200, approvalCenter.getSnapshot({ desktopInbox, health: healthCache.value }));
+});
+
+router.post("/api/approvals", async ({ req, res }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let approval;
+  try {
+    approval = approvalCenter.createApproval(body || {});
+  } catch (err) {
+    sendJson(res, approvalErrorStatus(err, 400), { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastApprovals();
+  sendJson(res, 201, { ok: true, approval });
+});
+
+router.post("/api/approvals/inbox/:taskId/action", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  const taskId = String(params.taskId || "").trim();
+  const action = String(body?.action || "").trim().toLowerCase();
+  if (!taskId) {
+    sendJson(res, 400, { ok: false, error: "缺少 taskId" });
+    return;
+  }
+  if (action === "complete" || action === "skip") {
+    const result = await desktopInbox.complete({
+      taskId,
+      status: action === "complete" ? "done" : "error",
+      summary:
+        (typeof body?.note === "string" && body.note.trim()) ||
+        (action === "complete" ? "操作员已标记完成" : "操作员跳过"),
+    });
+    broadcastApprovals();
+    if (!result?.ok) {
+      sendJson(res, 404, { ok: false, error: result?.error || "task not found" });
+      return;
+    }
+    sendJson(res, 200, { ok: true, action, ...result });
+    return;
+  }
+  if (action === "retry" || action === "redispatch") {
+    const rows = desktopInbox.list({ limit: 100 }) || [];
+    const task = rows.find((item) => item && item.taskId === taskId);
+    if (!task) {
+      sendJson(res, 404, { ok: false, error: `收件箱任务不存在: ${taskId}` });
+      return;
+    }
+    const target = pickPickupTarget(task.prompt);
+    const room = findRoomForAutomation(task.roomId) || roomStore.list()[0] || null;
+    let dispatched = false;
+    let error = null;
+    if (target && room && !room.archived) {
+      dispatchRoomMessage({
+        room,
+        content: task.prompt || "",
+        targetEngine: target,
+        sender: "inbox-retry",
+      }).catch((err) => {
+        console.warn("[hub] inbox retry dispatch failed:", err?.message || err);
+      });
+      dispatched = true;
+    } else {
+      error = !target
+        ? "无法从任务 prompt 识别目标引擎（@小缪/@哈基米）"
+        : !room
+          ? "找不到可用的房间"
+          : "目标房间已归档";
+    }
+    broadcastApprovals();
+    sendJson(res, dispatched ? 200 : 400, {
+      ok: dispatched,
+      action: "retry",
+      dispatched,
+      taskId,
+      target,
+      roomId: room?.id || null,
+      ...(error ? { error } : {}),
+    });
+    return;
+  }
+  sendJson(res, 400, { ok: false, error: `未知 action: ${String(body?.action)}（支持 complete / skip / retry）` });
+});
+
+router.post("/api/approvals/:id/decide", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let approval;
+  try {
+    approval = approvalCenter.decideApproval(params.id, body || {});
+  } catch (err) {
+    sendJson(res, approvalErrorStatus(err, 400), { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastApprovals();
+  sendJson(res, 200, { ok: true, approval });
+});
+
+router.get("/api/automations", async ({ res }) => {
+  sendJson(res, 200, { ok: true, automations: approvalCenter.listAutomations() });
+});
+
+router.post("/api/automations", async ({ req, res }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let automation;
+  try {
+    automation = approvalCenter.createAutomation(body || {});
+  } catch (err) {
+    sendJson(res, approvalErrorStatus(err, 400), { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastApprovals();
+  sendJson(res, 201, { ok: true, automation });
+});
+
+router.patch("/api/automations/:id", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let automation;
+  try {
+    automation = approvalCenter.updateAutomation(params.id, body || {});
+  } catch (err) {
+    sendJson(res, approvalErrorStatus(err, 400), { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastApprovals();
+  sendJson(res, 200, { ok: true, automation });
+});
+
+router.delete("/api/automations/:id", async ({ res, params }) => {
+  let result;
+  try {
+    result = approvalCenter.deleteAutomation(params.id);
+  } catch (err) {
+    sendJson(res, approvalErrorStatus(err, 400), { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastApprovals();
+  sendJson(res, 200, { ok: true, ...result });
+});
+
+router.post("/api/automations/:id/run", async ({ res, params }) => {
+  const result = await runAutomationById(params.id);
+  sendJson(res, 200, result);
+});
+
 router.get("/mcp", async ({ res }) => {
   sendJson(res, 200, {
     name: "gods-workhorse-office-hub",
-    version: "0.1.6",
+    version: "0.1.7",
     endpoint: `http://${HUB_HOST}:${HUB_PORT}/mcp`,
     tools: HUB_MCP_TOOLS.map((t) => t.name),
   });
@@ -2195,7 +2997,7 @@ router.post("/mcp", async ({ req, res }) => {
     replyOk({
       protocolVersion: "2025-03-26",
       capabilities: { tools: {} },
-      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.6" },
+      serverInfo: { name: "gods-workhorse-office-hub", version: "0.1.7" },
     });
     return;
   }
@@ -2582,12 +3384,41 @@ const monitorTimer = setInterval(() => {
 }, 5000);
 monitorTimer.unref?.();
 
+// 统一自动化调度器（60s 轮询）：按 approvalCenter.getDueAutomations() 串行执行，
+// 内置 room_maintenance / muse_radar / inbox_reaper 与自定义 room_prompt 共用
+// runAutomationById。
+let automationTickRunning = false;
+async function automationTick() {
+  if (automationTickRunning) return;
+  automationTickRunning = true;
+  try {
+    const due = approvalCenter.getDueAutomations();
+    for (const automation of due) {
+      try {
+        await runAutomationById(automation.id);
+      } catch (err) {
+        console.warn("[hub] automation run failed:", automation?.id, err?.message || err);
+      }
+    }
+  } catch (err) {
+    console.warn("[hub] automation tick failed:", err?.message || err);
+  } finally {
+    automationTickRunning = false;
+  }
+}
+
+const automationTimer = setInterval(() => {
+  void automationTick();
+}, 60_000);
+automationTimer.unref?.();
+
 let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[hub] Received ${signal}, shutting down...`);
   clearInterval(monitorTimer);
+  clearInterval(automationTimer);
   cospanWatcher.stop();
   museWatcher.stop();
   transcriptWatcher.stop();

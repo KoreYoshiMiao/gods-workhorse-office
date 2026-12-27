@@ -581,7 +581,7 @@ export class MuseWatcher {
   _ensureRoom() {
     if (!this.roomStore) return null;
     try {
-      const list = this.roomStore.list();
+      const list = this.roomStore.list({ includeArchived: true });
       const existing = list.find((room) => room?.name === this.roomName);
       if (existing) {
         this.roomId = existing.id;

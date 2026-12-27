@@ -1,0 +1,111 @@
+# 上帝的牛马办公室 v0.1.7
+
+这一版把总指挥室从「能聊天」推进到「能干活、能管房、能审 diff」的工作台：**房间生命周期与智能排序**、**工作台交互升级与 Git Diff 审阅抽屉**、**Git Worktree 隔离工作区**、**统一审批/待办与定时自动化中心（含 Happy 手机端同步）**，并补上桌面端的**最小化到系统托盘**；单测也从 6 套 / 58 个用例扩到 **13 套 / 180 个用例全绿**。
+
+## 本版亮点
+
+- **房间生命周期与智能排序（Room Lifecycle & Smart Sorting）**
+  - 房间按**最新更新倒序**排列：🧭 主调度室置顶 → 置顶房间倒序 → 活跃房间倒序；归档房间自动沉底，不再和前一天的讨论混在一起。
+  - 支持**置顶 / 归档 / 取消归档**、**批量清理**（`POST /api/rooms/bulk-archive`、`POST /api/rooms/purge-archived`）以及 **Markdown 快照导出**：归档时把房间沉淀成 Markdown 快照，保存在 `hub/data/archives/`。
+  - **可配置的自动归档 / 自动清理策略**：默认 3 天未活跃自动归档（`autoArchiveEnabled` / `autoArchiveDays`）、最多保留 15 个活跃房间（`maxActiveRooms`）、归档时自动导出快照（`autoExportOnArchive`）；自动清理归档默认关闭（`autoDeleteArchivedDays: 0`，安全优先），并默认保护主调度室、置顶房间与 Muse 雷达房间。
+  - **自动重新唤醒**：归档房间收到新消息或被派单时自动取消归档并恢复活跃，历史上下文不丢。
+
+- **工作台交互升级与 Git Diff 审阅（Workbench UX & Git Diff Drawer）**
+  - 侧边栏新增**状态筛选**：全部 / 运行中 / 未读 / 置顶，配合**运行中 / 待关注状态环**，一眼看出哪个房间在跑、哪个房间有话没看。
+  - **Ctrl+K 命令面板**：按组列出快捷动作、房间、归档房间与引擎，键盘直达。
+  - **任务完成桌面通知**：任务跑完弹系统通知，可一键开关。
+  - **每房间独立消息队列** + **对话分叉**（`POST /api/rooms/:id/fork`）：同一个房间连续派单按队列串行，不抢话；想另开一条思路时直接把当前对话分叉成新房间。
+  - 新增可折叠的**右侧 Git Diff 审阅抽屉**：查看房间工作区的改动状态与逐文件 diff，支持**审阅提示词注入**（把 diff 引用给指定引擎复审）与**直接提交**（填写提交信息后提交改动）。
+
+- **Git Worktree 隔离工作区（Git Worktree Isolation）**
+  - 新建房间时可勾选 **绑定独立 Git Worktree 分支**，房间的 `cwd` 自动指向该 worktree，多个房间并行改同一个仓库互不踩踏。
+  - 房间内可**查看分支状态**（改动文件、领先/落后提交），并可**一键合并并归档**（`merge-archive`）。
+  - 内置**脏工作区保护**与**冲突自动中止**：主仓库有未提交改动时拒绝合并，合并冲突自动中止并保持主仓库干净，不留半成品。
+
+- **统一审批 / 待办与定时自动化中心 + 手机同步（Unified Approval & Automations Center + Mobile Sync）**
+  - 顶栏新增**实时 SSE 角标**，待处理数量即时刷新。
+  - 面板分三个页签：**待处理 / 定时自动化 / 已处理历史**；审批支持批准 / 拒绝与备注，审批与桌面的 `desktopInbox` 待领取任务、Muse 额度守卫告警统一聚合。
+  - 新增第 8 个 MCP 工具 **`office_request_approval`**，任何引擎都能把「需要人拍板」的动作挂到统一审批中心，不再靠聊天里喊一声。
+  - **60 秒调度器**按 `intervalMinutes` 轮询到期的定时自动化任务并串行执行（`/api/automations` 增删改与立即执行）。
+  - **Happy 手机端零 Token 审批抽屉同步**：审批快照（≤ 80 KiB）经 Artifact KV 下发到手机，手机上可直接批准 / 拒绝并回传指令。
+
+- **最小化到系统托盘（Minimize to System Tray）**
+  - **关闭即最小化到托盘**，不再误退出；托盘图标**双击恢复**，右键菜单提供恢复与彻底退出。
+  - Windows 新增**单实例唤醒互斥量**（注册窗口消息 `AgentHubShell_WakeFromTray`）：再次启动不再开第二个进程，而是唤醒已在托盘里的主窗口。
+  - `shell-win` 与 `shell-electron` **双壳统一**：停靠窗口在最小化时零漏出隐藏，恢复后重新收拢。
+
+- **质量与单测升级（Expanded Test & CI Gates）**
+  - 单测从 **6 套 / 58 个用例**扩展到 **13 套 / 180 个测试用例全绿**（`npm test`）：新增房间生命周期 `rooms`、Git Diff `git-diff`、工作台 UI 辅助 `p1-ui-helpers` / `p2-ui-helpers`、消息队列 `room-queue`、Worktree 隔离 `worktree`、审批与自动化中心 `approval-center` 共 7 套新测试。
+  - CI 补齐全部新增 UI 模块的语法检查，并继续强制执行零泄露隐私扫描。
+
+## 📥 下载指引
+
+桌面端安装包全部在本页 **Releases（发行版）** 下方的 **Assets** 列表中下载：
+
+| 你的情况 | 推荐下载 |
+|---|---|
+| 大多数 Windows 用户，想开箱即用 | `Gods.Workhorse.Office.Setup.0.1.7.exe` |
+| Windows 用户，不想安装，解压就跑 | `Gods.Workhorse.Office-0.1.7-win.zip` |
+| Apple Silicon Mac（M1 / M2 / M3 / M4） | `Gods.Workhorse.Office-0.1.7-arm64.dmg` |
+| Intel 芯片 Mac | `Gods.Workhorse.Office-0.1.7.dmg` |
+| 已有本机工具，追求极致轻量的 Windows 极客 | `gods-workhorse-office-lite-win-x64-v0.1.7.zip` |
+| 已有本地仓库，只想更新轻量外壳 | `AgentHubShell-v0.1.7.exe` |
+
+> **升级小贴士**：
+> - 房间归档不会删除内容：快照保存在 `hub/data/archives/`，给归档房间发消息或派单会自动唤醒它。
+> - 想恢复旧习惯的「关窗即退出」，可在系统托盘右键菜单选择「彻底退出」，或在设置里关闭最小化到托盘。
+
+---
+
+## 🌍 English Release Notes (`v0.1.7`)
+
+### Highlights
+
+- **Room Lifecycle & Smart Sorting**
+  - Rooms are sorted by latest activity, newest first: the 🧭 Command Room stays on top, then pinned rooms, then active rooms; archived rooms sink to the bottom so yesterday's thread never mixes with today's.
+  - **Pin / archive / unarchive**, **bulk cleanup** (`POST /api/rooms/bulk-archive`, `POST /api/rooms/purge-archived`) and **Markdown snapshot export**: archiving writes a Markdown snapshot into `hub/data/archives/`.
+  - **Configurable auto-archive / auto-delete policy**: default 3-day inactivity auto-archive (`autoArchiveEnabled` / `autoArchiveDays`), max 15 active rooms (`maxActiveRooms`), snapshot export on archive (`autoExportOnArchive`), and archived auto-delete off by default (`autoDeleteArchivedDays: 0`, safety first), with the Command Room, pinned rooms and Muse radar room protected.
+  - **Automatic re-wake**: a new message or dispatch in an archived room unarchives it and restores it to active with its full history intact.
+
+- **Workbench UX & Git Diff Drawer**
+  - Sidebar **status filters** (All / Running / Unread / Pinned) plus a **running / needs-attention status ring** so you can tell at a glance which room is working and which has unread replies.
+  - **Ctrl+K command palette** grouped into quick actions, rooms, archived rooms and engines.
+  - **Desktop notification on task completion**, toggleable.
+  - **Per-room message queue** plus **conversation fork** (`POST /api/rooms/:id/fork`): dispatches in one room serialize instead of stepping on each other, and any thread can be forked into a new room.
+  - A collapsible **right-hand Git Diff review drawer** shows working-tree status and per-file diffs, and supports **review prompt injection** (quote a file's diff to an engine for review) as well as **direct commit**.
+
+- **Git Worktree Isolation**
+  - Optionally bind a **dedicated Git Worktree branch** when creating a room; the room's `cwd` points at that worktree, so several rooms can work in the same repository without stepping on each other.
+  - Inspect branch state (changed files, ahead/behind commits) from inside the room, and **merge and archive in one click** (`merge-archive`).
+  - Built-in **dirty working-tree protection** and **automatic abort on conflict**: merging refuses when the main repository has uncommitted changes, and a conflicted merge aborts cleanly leaving the main repo untouched.
+
+- **Unified Approval & Automations Center + Mobile Sync**
+  - A live **SSE badge** in the top bar tracks pending items in real time.
+  - Three tabs — **Pending / Scheduled automations / History** — with approve / reject plus notes; approvals, pending `desktopInbox` tasks and Muse quota-guard alerts are aggregated in one place.
+  - New 8th MCP tool **`office_request_approval`**: any engine can route a "needs a human decision" step to the unified center instead of asking in chat.
+  - A **60-second scheduler** runs due scheduled automations serially by `intervalMinutes` (`/api/automations` create / update / delete / run-now).
+  - **Zero-token Happy mobile approval drawer sync**: the approval snapshot (≤ 80 KiB) is pushed to the phone through Artifact KV, and approvals can be decided right from the phone.
+
+- **Minimize to System Tray**
+  - **Closing the window minimizes to the tray** instead of exiting; **double-click the tray icon** to restore, and the context menu offers restore and full exit.
+  - Windows gains a **single-instance wake mutex** (registered window message `AgentHubShell_WakeFromTray`): a second launch wakes the existing tray window instead of spawning another process.
+  - **`shell-win` and `shell-electron` behave the same**, and docked windows hide with zero leakage when minimized, then re-tuck on restore.
+
+- **Expanded Test & CI Gates**
+  - Unit coverage grew from **6 suites / 58 cases** to **13 suites / 180 test cases, all green** (`npm test`): seven new suites cover room lifecycle (`rooms`), Git diff (`git-diff`), workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`), message queue (`room-queue`), Worktree isolation (`worktree`) and the approval & automations center (`approval-center`).
+  - CI now syntax-checks every new UI module and keeps the mandatory zero-leak privacy scan.
+
+### 📥 Download Guide
+
+| Your Machine | Download |
+|---|---|
+| Most Windows users, ready out of the box | `Gods.Workhorse.Office.Setup.0.1.7.exe` |
+| Windows, no install, extract and run | `Gods.Workhorse.Office-0.1.7-win.zip` |
+| Apple Silicon Mac (M1 / M2 / M3 / M4) | `Gods.Workhorse.Office-0.1.7-arm64.dmg` |
+| Intel Mac | `Gods.Workhorse.Office-0.1.7.dmg` |
+| Windows power users who want the lightest shell | `gods-workhorse-office-lite-win-x64-v0.1.7.zip` |
+| Existing local repo, shell upgrade only | `AgentHubShell-v0.1.7.exe` |
+
+> **Upgrade Tips**:
+> - Archiving never deletes anything: snapshots live in `hub/data/archives/`, and sending a message or dispatch to an archived room wakes it back up.
+> - To restore the old "close window exits the app" habit, use **Exit** from the tray context menu or turn off minimize-to-tray in settings.
