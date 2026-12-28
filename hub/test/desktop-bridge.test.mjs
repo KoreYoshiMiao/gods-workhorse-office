@@ -9,6 +9,7 @@ import path from "node:path";
 
 import {
   DEFAULT_RECEIPTS_DIR,
+  GEMINI_LAUNCH_ARGS,
   getDesktopBridgeStatus,
   ensureDesktopAppReady,
   dispatchToDesktopAgent,
@@ -619,7 +620,7 @@ test("muse with inboxTaskId uses office_complete_inbox, runs onTaskCreated befor
   assert.equal(res.summary, "rooms=15");
   assert.ok(injectedText.includes("office_complete_inbox"));
   assert.ok(injectedText.includes(inboxTaskId));
-  assert.ok(!injectedText.includes("write_file"));
+  assert.ok(!injectedText.includes("必须执行的回执协议"));
   assert.ok(events.indexOf("onTaskCreated") >= 0);
   assert.ok(events.indexOf("onTaskCreated") < events.indexOf("inject"));
 });
@@ -953,4 +954,113 @@ test("concurrent gemini and muse dispatches serialize inject via global UIA lock
   assert.equal(injectOrder.length, 4);
   assert.equal(injectOrder[0].startsWith("start:"), true);
   assert.equal(injectOrder[1].replace("end:", ""), injectOrder[0].replace("start:", ""));
+});
+
+test("GEMINI_LAUNCH_ARGS includes accessibility and anti-occlusion flags", () => {
+  assert.ok(Array.isArray(GEMINI_LAUNCH_ARGS));
+  assert.ok(GEMINI_LAUNCH_ARGS.includes("--force-renderer-accessibility"));
+  assert.ok(GEMINI_LAUNCH_ARGS.includes("--disable-features=CalculateNativeWinOcclusion"));
+  assert.ok(GEMINI_LAUNCH_ARGS.includes("--disable-backgrounding-occluded-windows"));
+});
+
+test("muse dispatch with inboxTaskId advertises remote MCP tools and avoids misleading local-file ban", async () => {
+  const dir = makeTempDir();
+  let injectedText = "";
+  let createdReceiptPath = "";
+  const inboxTaskId = "ib_muse_caps_001";
+
+  const driverRunner = async (action, target, promptFile) => {
+    if (action === "status") return runningStatus(target);
+    if (action === "inject") {
+      injectedText = await fsp.readFile(promptFile, "utf8");
+      await fsp.writeFile(
+        createdReceiptPath,
+        JSON.stringify({
+          taskId: inboxTaskId,
+          status: "done",
+          summary: "caps checked",
+          filesChanged: [],
+          nextSteps: [],
+        }),
+        "utf8"
+      );
+      return { ok: true, target, mode: "uia-paste", injected: true };
+    }
+    throw new Error("unexpected action " + action);
+  };
+
+  const res = await dispatchToDesktopAgent({
+    target: "muse",
+    prompt: "检查仓库并修改代码",
+    receiptsDir: dir,
+    driverRunner,
+    museOfflineChecker: () => false,
+    inboxTaskId,
+    onTaskCreated: async ({ receiptPath }) => {
+      createdReceiptPath = receiptPath;
+    },
+    timeoutMs: 3000,
+    pollIntervalMs: 20,
+  });
+
+  assert.equal(res.ok, true);
+  assert.ok(injectedText.includes("办公室远程 MCP 网关"));
+  assert.ok(injectedText.includes("edit_file"));
+  assert.ok(injectedText.includes("run_shell"));
+  assert.ok(injectedText.includes("office_complete_inbox"));
+  assert.equal(injectedText.includes("不要写本地文件"), false);
+});
+
+test("ensureDesktopAppReady wakes newly launched gemini after consecutive running+uiaActive:false polls", async () => {
+  const calls = [];
+  let statusCount = 0;
+  let wakeCalls = 0;
+  let launchCalls = 0;
+
+  const driverRunner = async (action, target) => {
+    calls.push(`${action}:${target}`);
+    if (action === "status") {
+      statusCount += 1;
+      if (statusCount === 1) {
+        return { ok: true, target, running: false, mode: "unavailable" };
+      }
+      if (wakeCalls === 0) {
+        return runningStatus(target, { uiaActive: false, inputFound: false, mode: "fallback-paste" });
+      }
+      return runningStatus(target, { uiaActive: true, inputFound: true, mode: "uia" });
+    }
+    if (action === "wake") {
+      wakeCalls += 1;
+      return { ok: true, target, woke: true, hwnd: 1234 };
+    }
+    throw new Error("unexpected action " + action);
+  };
+
+  const res = await ensureDesktopAppReady({
+    target: "gemini",
+    autoLaunch: true,
+    launchWaitMs: 2000,
+    pollIntervalMs: 10,
+    driverRunner,
+    launcher: () => {
+      launchCalls += 1;
+      return { ok: true, launched: true };
+    },
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.launched, true);
+  assert.equal(res.woke, true);
+  assert.equal(launchCalls, 1);
+  assert.equal(wakeCalls, 1);
+  assert.equal(res.status.uiaActive, true);
+  assert.equal(res.status.inputFound, true);
+  assert.deepEqual(calls, [
+    "status:gemini",
+    "status:gemini",
+    "status:gemini",
+    "status:gemini",
+    "wake:gemini",
+    "status:gemini",
+  ]);
 });

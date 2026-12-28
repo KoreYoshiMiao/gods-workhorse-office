@@ -594,7 +594,7 @@ function buildTargetPrompt(
       : "(none)";
     prompt +=
       `\n\n[派单链路 · traceId=${trace.traceId || "n/a"} · hop=${Number(trace.hopCount) || 0}/${MAX_DISPATCH_HOPS} · visited=${visited}：` +
-      "如需继续派单请用 office_dispatch 带上同一 traceId；请勿回派给已访问过的引擎，避免死循环。]";
+      "请直接在当前能力范围内独立完成本单；仅在任务书明确授权跨引擎接力时才允许调用 office_dispatch（带上同一 traceId 且勿回派已访问引擎，避免死循环）。]";
   }
   return prompt;
 }

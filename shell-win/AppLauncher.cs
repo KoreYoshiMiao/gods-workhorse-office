@@ -166,7 +166,7 @@ namespace AgentHubShell
             // Do NOT pass --hide during prewarm: Gemini Desktop leaves its main
             // window hidden (IsWindowVisible=false) and never activates the UIA
             // renderer tree, breaking @哈基米 dispatch. WindowDocker handles parking.
-            string arguments = "--force-renderer-accessibility";
+            string arguments = "--force-renderer-accessibility --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows";
             return StartProcess(
                 executable,
                 arguments,

@@ -16,6 +16,11 @@ const DRIVER_SCRIPT = path.join(__dirname, "uia-driver.ps1");
 
 export const DEFAULT_RECEIPTS_DIR = path.join(os.homedir(), ".agenthub-mesh", "receipts");
 export const DEFAULT_GEMINI_PICTURES_DIR = process.env.GEMINI_IMAGES_DIR || path.resolve(__dirname, "../../pictures/gemini");
+export const GEMINI_LAUNCH_ARGS = Object.freeze([
+  "--force-renderer-accessibility",
+  "--disable-features=CalculateNativeWinOcclusion",
+  "--disable-backgrounding-occluded-windows",
+]);
 
 const VALID_TARGETS = new Set(["gemini", "muse"]);
 const RECEIPT_MAX_AGE_DAYS = 7;
@@ -187,10 +192,14 @@ function buildPromptPayload({ taskId, target, prompt, workspace, traceId, hopCou
     target === "gemini"
       ? String(process.env.AGENTHUB_GEMINI_MCP_HANDLE || "@Agenthub Mesh Remote Gateway").trim()
       : "";
-  const connectorLabel = target === "gemini" ? "Agenthub Mesh Remote Gateway" : "本地 MCP";
+  const connectorLabel = target === "gemini" ? "Agenthub Mesh Remote Gateway" : "办公室远程 MCP 网关";
+  const museCapabilityNote =
+    target === "muse"
+      ? "【本机实操说明】你已通过办公室远程 MCP 网关接入 61 个本机工程工具（read_file/edit_file/write_file/batch_edit/run_shell/run_checks/git_inspect 等），请直接用远程 MCP 工具读写本机代码并执行命令，不要用 Windows 节点 files.write，也不要以“云端无法改本机/无本机终端”为由拒单或要求转派其他引擎。"
+      : "";
   const receiptRule =
     target === "muse" && inboxTaskId
-      ? `【回执方式（严禁调用本地 files.write）】完成后务必调用办公室远程 MCP 的 office_complete_inbox 工具（参数：taskId="${inboxTaskId}", status="done"|"error", summary=简短结果字符串, filesChanged=[], nextSteps=[]），不要写本地文件。`
+      ? `【回执方式（仅针对回执本身：严禁调用 Windows 节点 files.write 写 .receipt.json）】完成后务必调用办公室远程 MCP 网关的 office_complete_inbox 工具（参数：taskId="${inboxTaskId}", status="done"|"error", summary=简短结果字符串, filesChanged=[], nextSteps=[]）回传结果；任务本身的代码修改与命令验证请正常调用远程 MCP 网关的 edit_file/write_file/run_shell。`
       : `【必须执行的回执协议】完成后务必调用 ${connectorLabel} 的 write_file 工具（参数：filePath="${receiptPath}", content=合法JSON字符串, append=false），` +
         `JSON 字段：{ "taskId": "${taskId}", "status": "done" | "error", "summary": string, "filesChanged": string[], "nextSteps": string[] }（taskId 必须一致，不要加 markdown 代码块）。`;
 
@@ -202,6 +211,7 @@ function buildPromptPayload({ taskId, target, prompt, workspace, traceId, hopCou
     if (workspace) parts.push(`workspace=${workspace}`);
     parts.push(`traceId=${traceId ?? "(none)"} hopCount=${hopCount ?? 0}`);
     parts.push(`请立即调用 ${connectorLabel} 的 read_file 读取完整任务书：${promptFilePath}，严格按其中内容执行。`);
+    if (museCapabilityNote) parts.push(museCapabilityNote);
     parts.push(receiptRule);
     return { text: parts.join(" "), overflow: true };
   }
@@ -212,6 +222,7 @@ function buildPromptPayload({ taskId, target, prompt, workspace, traceId, hopCou
   if (workspace) parts.push(`workspace=${workspace}`);
   parts.push(`traceId=${traceId ?? "(none)"} hopCount=${hopCount ?? 0}`);
   parts.push(`任务：${fullPrompt.replace(/\s*\r?\n\s*/g, " ").trim()}`);
+  if (museCapabilityNote) parts.push(museCapabilityNote);
   parts.push(receiptRule);
   return { text: parts.join(" "), overflow: false };
 }
@@ -261,7 +272,7 @@ export function launchDesktopApp(target) {
     if (!exe || !fs.existsSync(exe)) {
       return { ok: false, launched: false, error: "Gemini.exe not found" };
     }
-    const child = spawn(exe, ["--force-renderer-accessibility"], {
+    const child = spawn(exe, [...GEMINI_LAUNCH_ARGS], {
       detached: true,
       stdio: "ignore",
       windowsHide: false,
@@ -343,12 +354,24 @@ export async function ensureDesktopAppReady({
       return { ok: false, target: t, status: statusRes, launched, woke, error: launchRes.error || "failed to launch target app" };
     }
     launched = true;
+    let geminiHiddenTicks = 0;
     const deadline = Date.now() + Math.max(50, launchWaitMs);
     while (Date.now() < deadline) {
       await sleep(pollIntervalMs);
       try {
         statusRes = await runner("status", t);
         if (isReady(statusRes, t === "gemini")) break;
+        if (t === "gemini" && statusRes && statusRes.running === true && statusRes.uiaActive === false && !woke) {
+          geminiHiddenTicks += 1;
+          if (geminiHiddenTicks >= 3) {
+            try {
+              await runner("wake", t);
+              woke = true;
+            } catch {
+              // non-fatal, continue polling
+            }
+          }
+        }
       } catch {
         // retry until deadline
       }
@@ -510,7 +533,7 @@ export async function dispatchToDesktopAgent({
         return {
           ok: false,
           target: t,
-          running: false,
+          running: Boolean(statusRes && statusRes.running === true),
           fallbackSuggested: true,
           launched: readyRes.launched,
           woke: readyRes.woke,
@@ -854,7 +877,7 @@ export async function relaunchGeminiWithAccessibility({ exePath } = {}) {
   // Stop existing Gemini processes (best effort) before relaunching with the flag.
   await runQuiet("taskkill", ["/IM", "Gemini.exe", "/F"]).catch(() => {});
   await sleep(300);
-  const args = ["--force-renderer-accessibility"];
+  const args = [...GEMINI_LAUNCH_ARGS];
   // spawn + stdio ignore + detached + unref: never wait on the child's pipes closing.
   const child = spawn(candidate, args, {
     detached: true,
@@ -908,6 +931,7 @@ function runQuiet(cmd, args) {
 export default {
   DEFAULT_RECEIPTS_DIR,
   DEFAULT_GEMINI_PICTURES_DIR,
+  GEMINI_LAUNCH_ARGS,
   getDesktopBridgeStatus,
   ensureDesktopAppReady,
   isMuseTrayOffline,

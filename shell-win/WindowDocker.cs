@@ -175,6 +175,7 @@ namespace AgentHubShell
         private bool _suspended;
         private bool _modalHidden;
         private bool _ownerMinimized;
+        private DateTime _ownerMinimizedAtUtc = DateTime.MinValue;
         private bool _disposed;
         private string _lastStatusKey = string.Empty;
         private HashSet<uint> _geminiProfilePids = new HashSet<uint>();
@@ -316,6 +317,7 @@ namespace AgentHubShell
             _ownerMinimized = minimized;
             if (minimized)
             {
+                _ownerMinimizedAtUtc = DateTime.UtcNow;
                 foreach (DockState st in _states.Values)
                 {
                     if (!st.Detached && st.Applied && st.Handle != IntPtr.Zero && IsWindow(st.Handle))
@@ -326,6 +328,7 @@ namespace AgentHubShell
                 }
                 return;
             }
+            _ownerMinimizedAtUtc = DateTime.MinValue;
             foreach (DockState st in _states.Values)
             {
                 if (st.Detached || !st.Applied || st.Handle == IntPtr.Zero || !IsWindow(st.Handle))
@@ -568,6 +571,23 @@ namespace AgentHubShell
                 return;
             }
 
+            if (IsOwnerMinimizedOrHidden())
+            {
+                if (state.Applied && state.Handle != IntPtr.Zero && IsWindow(state.Handle) && IsWindowVisible(state.Handle))
+                {
+                    if (IsPastMinimizeGrace())
+                    {
+                        ReleaseDockedForExternalShow(state);
+                    }
+                    else
+                    {
+                        ShowWindow(state.Handle, SW_HIDE);
+                        state.Visible = false;
+                    }
+                }
+                return;
+            }
+
             IntPtr target = FindTarget(_activeTab);
             if (target == IntPtr.Zero)
             {
@@ -682,6 +702,65 @@ namespace AgentHubShell
             _states.Clear();
         }
 
+        private bool IsOwnerMinimizedOrHidden()
+        {
+            return _ownerMinimized || IsIconic(_ownerHandle);
+        }
+
+        private bool IsPastMinimizeGrace()
+        {
+            return _ownerMinimizedAtUtc == DateTime.MinValue
+                || (DateTime.UtcNow - _ownerMinimizedAtUtc).TotalMilliseconds >= 800.0;
+        }
+
+        private void ReleaseDockedForExternalShow(DockState state)
+        {
+            if (state == null)
+            {
+                return;
+            }
+            IntPtr handle = state.Handle;
+            RestoreState(state);
+            state.Detached = true;
+            if (handle != IntPtr.Zero && IsWindow(handle))
+            {
+                if (GetWindowLongPtr(handle, GWLP_HWNDPARENT) == _ownerHandle)
+                {
+                    SetWindowLongPtr(handle, GWLP_HWNDPARENT, IntPtr.Zero);
+                }
+                long exStyle = GetWindowLongPtr(handle, GWL_EXSTYLE).ToInt64();
+                long desiredExStyle = (exStyle & ~WS_EX_TOOLWINDOW) | WS_EX_APPWINDOW;
+                if (desiredExStyle != exStyle)
+                {
+                    SetWindowLongPtr(handle, GWL_EXSTYLE, new IntPtr(desiredExStyle));
+                    SetWindowPos(
+                        handle,
+                        IntPtr.Zero,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+                }
+                if (IsIconic(handle))
+                {
+                    ShowWindow(handle, SW_RESTORE);
+                }
+                else
+                {
+                    ShowWindow(handle, SW_SHOW);
+                }
+            }
+            if (string.Equals(state.Tab, _activeTab, StringComparison.OrdinalIgnoreCase))
+            {
+                EmitStatus(
+                    state.Tab,
+                    false,
+                    handle != IntPtr.Zero && IsWindow(handle),
+                    "Opened externally. Click Re-attach to dock this window again.");
+            }
+        }
+
         private void OnWinEvent(
             IntPtr hWinEventHook,
             uint eventType,
@@ -697,20 +776,31 @@ namespace AgentHubShell
             }
             foreach (DockState st in _states.Values)
             {
-                if (!st.Detached
-                    && st.Applied
-                    && st.Handle == hwnd
-                    && (_modalHidden || !string.Equals(st.Tab, _activeTab, StringComparison.OrdinalIgnoreCase)))
+                if (!st.Detached && st.Applied && st.Handle == hwnd)
                 {
-                    if (ShouldParkBehindOwner(st.Tab))
+                    if (IsOwnerMinimizedOrHidden())
                     {
-                        ParkGeminiBehindOwner(st);
+                        if (eventType == EVENT_OBJECT_SHOW && IsPastMinimizeGrace())
+                        {
+                            ReleaseDockedForExternalShow(st);
+                            return;
+                        }
+                        ShowWindow(st.Handle, SW_HIDE);
+                        st.Visible = false;
+                        return;
                     }
-                    else
+                    if (_modalHidden || !string.Equals(st.Tab, _activeTab, StringComparison.OrdinalIgnoreCase))
                     {
-                        HideDocked(st);
+                        if (ShouldParkBehindOwner(st.Tab))
+                        {
+                            ParkGeminiBehindOwner(st);
+                        }
+                        else
+                        {
+                            HideDocked(st);
+                        }
+                        return;
                     }
-                    return;
                 }
             }
             if (_pendingSilentUntil.Count == 0)
@@ -726,6 +816,22 @@ namespace AgentHubShell
             {
                 if (st.Detached || !st.Applied || st.Handle == IntPtr.Zero || !IsWindow(st.Handle))
                 {
+                    continue;
+                }
+                if (IsOwnerMinimizedOrHidden())
+                {
+                    if (IsWindowVisible(st.Handle))
+                    {
+                        if (IsPastMinimizeGrace())
+                        {
+                            ReleaseDockedForExternalShow(st);
+                        }
+                        else
+                        {
+                            ShowWindow(st.Handle, SW_HIDE);
+                            st.Visible = false;
+                        }
+                    }
                     continue;
                 }
                 bool shouldBeHidden = _modalHidden
