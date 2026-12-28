@@ -110,8 +110,8 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 5. **Meta Muse 桌面端：异步收件箱 + 只读镜像 + 95% 硬熔断**  
    新增 **`office_inbox` 异步收件箱**（`office_pull_inbox` / `office_complete_inbox`）与**自动唤醒预热**，派单前自动拉起并唤醒桌面端；**`MuseWatcher`** 以只读方式镜像本地 SQLite，把 Muse 的任务与雷达文件实时同步到 **「📡 Muse 雷达与任务」** 房间并推送到手机 Happy；子岗位支持多员工路由 `@小缪:handle` / `@muse:handle`；**95% 周额度硬熔断**继续兜底，绝不动你的付费余额。Windows 侧另新增独立的「Muse 桌面端」（英文 **Muse Desktop**）**原生无边框贴合页签**，支持贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），同时保留原有 **Muse4AI** 与 **Happy** 页签一键切换，后台继续保持驻留预热。
 
-6. **全量 13 套单测（180 个测试用例）覆盖 + 开箱即用的全中文体验**  
-   新增房间生命周期、Git Diff、消息队列、Worktree 隔离、审批与自动化中心及工作台 UI 辅助等 7 套新测试，**13 套单测共 180 个用例全绿**（`npm test` 一键跑完）；同时保留 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复，以及 Chrome / Electron 后台防休眠加固。
+6. **全量 15 套单测（215 个测试用例）覆盖 + 开箱即用的全中文体验**  
+   新增房间生命周期、Git Diff、消息队列、Worktree 隔离、审批与自动化中心、工作台 UI 辅助、**4 列自动化看板（含编制预设）**与**倒后镜（Rearview）零隐私足迹账本**等 9 套新测试，**15 套单测共 215 个用例全绿**（`npm test` 一键跑完）；同时保留 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复，以及 Chrome / Electron 后台防休眠加固。
 
 <p align="center">
   <img src="./docs/images/safety.webp" alt="95% 免费周额度熔断护盾" width="760" />
@@ -164,7 +164,7 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 
 ## 核心亮点总览（v0.1.7）
 
-6 大亮点：严格 `@` 点名 + 双向防环、双原版桌面端原生协同、统一远程 MCP 网关与洁净室 OAuth 2.1、Gemini 桌面端增强、Meta Muse 桌面端增强，以及 v0.1.7 工作台进化（房间生命周期、Git Diff 抽屉、Worktree 隔离、审批与定时自动化中心、系统托盘）与 13 套单测 / 180 个用例。
+6 大亮点：严格 `@` 点名 + 双向防环、双原版桌面端原生协同、统一远程 MCP 网关与洁净室 OAuth 2.1、Gemini 桌面端增强、Meta Muse 桌面端增强，以及 v0.1.7 工作台进化（房间生命周期、Git Diff 抽屉、Worktree 隔离、审批与定时自动化中心、**4 列自动化看板 + 小队编制预设**、**倒后镜零隐私足迹账本**、**Secret Shield 请求头脱敏加固**、系统托盘）与 15 套单测 / 215 个用例。
 
 ## 🧩 v0.1.7 工作台能力一览
 
@@ -173,6 +173,9 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 - **Git Worktree 隔离**：新建房间绑定独立分支与工作目录，互不踩踏；支持查看分支状态与一键合并并归档，脏工作区保护、冲突自动中止。
 - **统一审批与自动化中心**：待处理 / 定时自动化 / 已处理历史三页签，顶部实时 SSE 角标，第 8 个 MCP 工具 `office_request_approval`，60 秒调度器驱动定时任务，手机 Happy 零 Token 审批。
 - **系统托盘**：关闭即最小化，托盘双击或菜单恢复，彻底退出需在托盘菜单确认；Windows 单实例 `AgentHubShell_WakeFromTray` 唤醒，停靠窗口零漏出。
+- **4 列自动化看板 + 小队编制预设**：`todo → doing → review → done` 服务端状态机，点「开始执行」由服务端原子建房（可选独立 Git Worktree 分支）并注入 Standing Orders 与 `[Board context]` 派单（正文 / 上下文内误写的 `@` 自动转全角防误唤醒），完工自动滑入「待验收」（需审批标 `needsYou`），一键跳到 Diff 抽屉审查；内置 `solo` / `dev-squad` / `review-squad` / `research-squad` 4 套预设（路由 `/api/boards`）。
+- **倒后镜（Rearview）零隐私足迹账本**：13 个封闭词表系统站点、fail-closed 丢弃未知名称、分钟级 UTC 时间戳、单调降级状态（`✓ → ? → !`，失败不被重试成功抹除）、60 分钟未收尾诚实落 `?`、双栏 JSONL 冻结导出自动剥离 `roomId`、零网络上传通道（路由 `/api/rearview`）。
+- **Secret Shield 请求头脱敏加固**：遮盖 `Authorization: Bearer / Token / Basic / ApiKey`（8+ 字符不透明令牌）与 `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` 请求头，同时复用占位符白名单保留 `YOUR_TOKEN`、`process.env.API_KEY`、`REPLACE_ME` 等占位符与图片 base64 数据。
 
 ---
 
@@ -215,7 +218,7 @@ bash services/muse-quota-guard/register-autostart.sh
 # 卸载时追加 --uninstall
 ```
 
-**跑测试（13 套单测 / 180 个用例）：**
+**跑测试（15 套单测 / 215 个用例）：**
 ```bash
 npm test
 ```
@@ -240,6 +243,9 @@ npm test
 - **工作台交互升级（`ui/command-palette.js` + `ui/room-queue.js` + `ui/diff-drawer.js` + `ui/worktree-panel.js`）**：`Ctrl+K` 命令面板按快捷动作 / 房间 / 归档房间 / 引擎分组；每房间独立消息队列串行派单；`POST /api/rooms/:id/fork` 分叉对话；侧边栏状态筛选与运行中 / 待关注状态环，任务完成桌面通知。
 - **统一审批与定时自动化中心（`hub/lib/approval-center.mjs` + `ui/approval-center.js`）**：`/api/approvals`（审批创建 / 决定 / 待办理 action）与 `/api/automations`（定时任务增删改 / 立即执行）统一聚合 `desktopInbox` 待领取任务与 Muse 额度告警；顶栏 SSE 角标实时刷新，60 秒调度器串行执行到期任务；第 8 个 MCP 工具 `office_request_approval` 供任意引擎发起人工拍板；精简快照（≤ 80 KiB）经 Happy Artifact KV 下发，手机端零 Token 审批。
 - **最小化到系统托盘（`shell-win/` + `shell-electron/`）**：关闭主窗即最小化到托盘，托盘双击恢复、右键菜单恢复 / 彻底退出；Windows 注册 `AgentHubShell_WakeFromTray` 消息做单实例唤醒，双壳停靠窗口在最小化时统一隐藏、恢复时重新收拢。
+- **4 列自动化看板与小队编制预设（`hub/lib/boards.mjs` + `ui/boards-panel.js`）**：`todo → doing → review → done` 服务端状态机，`/api/boards` 增删改查与卡片移动；点「开始执行」由服务端原子建房（可选独立 Git Worktree 分支）并注入 Standing Orders 与 `[Board context]`（误写 `@` 转全角），完工自动滑入「待验收」，需审批标 `needsYou`，一键打开 Diff 抽屉；内置 `solo` / `dev-squad` / `review-squad` / `research-squad` 4 套预设。
+- **倒后镜零隐私诚实足迹账本（`hub/lib/rearview.mjs`）**：仅记录 13 个封闭词表站点，未知名称 fail-closed 丢弃，分钟级 UTC 时间戳，单调降级 `✓ → ? → !`，60 分钟未收尾落 `?`，`POST /api/rearview/freeze` 双栏 JSONL 冻结导出自动剥离 `roomId`，零网络上传。
+- **Secret Shield 请求头脱敏加固（`hub/lib/remote-gateway.mjs`）**：遮盖 `Authorization` 四种方案（Bearer / Token / Basic / ApiKey，8+ 字符令牌）与 `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` 请求头，复用占位符白名单保留 `YOUR_TOKEN`、`process.env.API_KEY`、`REPLACE_ME` 与图片 base64。
 - **Windows `<270 KB` 原生无边框贴合（`shell-win/`）**：使用系统自带 `csc.exe` 本地编译，不跨进程 `SetParent`、不改 `WS_POPUP`，改用 `SetWindowRgn` + `GWLP_HWNDPARENT` + `PerMonitorV2` 实现 6 页签零白屏、零多余任务栏图标的原生贴合；主壳最小化/拖动时通过 `SetOwnerMinimized` 与 `RefreshGeometry` 自动收拢并隐藏后台停靠窗（零裸露漂浮窗），并自带 Chrome / Electron 后台防节流启动参数。
 - **零额外 Token 手机同步（`hub/lib/happy-sync.mjs`）**：直连本机 `happy-agent` 管道/Socket，仅用 Artifact KV 与 SSE 通道完成双向房间/消息/总指挥/图片指令同步，自动上传 `assets/icon.png` 作为封面 Logo，支持环境变量 `AGENTHUB_HAPPY_SYNC=0` 一键关闭。
 - **双层防绕过可视化中枢（`hub/server.mjs` + `hub/lib/cospan-watcher.mjs`）**：提供标准 Streamable HTTP MCP（`http://127.0.0.1:47880/mcp`）与零依赖 CLI `scripts/office-dispatch.mjs`；同时通过 `scripts/install-office-rules.mjs` 写入引导规则，并以 3 秒增量镜像按 `cwd` 精准承接绕过 47880 的任务，绝不串房。
@@ -270,7 +276,10 @@ npm test
   - 🌿 **Git Worktree 隔离工作区**：新建房间可绑定独立 Git Worktree 分支，查看分支状态、一键合并并归档（内置脏工作区保护与冲突自动中止）；
   - ✅ **统一审批 / 待办与定时自动化中心 + 手机同步**：顶部实时 SSE 角标、待处理 / 定时自动化 / 已处理历史三页签、60 秒调度器、新增第 8 个 MCP 工具 `office_request_approval`，以及 Happy 手机端零 Token 审批抽屉同步；
   - 🪟 **最小化到系统托盘**：关闭即最小化、托盘双击 / 菜单恢复与彻底退出、Windows 单实例唤醒互斥量（`AgentHubShell_WakeFromTray`），`shell-win` 与 `shell-electron` 双壳停靠窗口零漏出隐藏；
-  - 🧪 **质量与单测升级**：从 6 套 / 58 个用例扩展到 **13 套单测 / 180 个测试用例全绿**，CI 补齐全部新增 UI 模块语法检查与零泄露隐私扫描。
+  - 📋 **4 列自动化看板与小队编制预设**：`todo → doing → review → done` 服务端状态机，「开始执行」原子建房（可选独立 Git Worktree 分支）并注入 Standing Orders 与 `[Board context]` 派单，完工自动滑入「待验收」、需审批标 `needsYou`、一键跳 Diff 抽屉审查，内置 4 套编制预设；
+  - 🪞 **倒后镜零隐私足迹账本**：13 个封闭词表站点、fail-closed 丢弃未知名称、分钟级 UTC 时间戳、单调降级 `✓ → ? → !`、60 分钟未收尾落 `?`、双栏 JSONL 冻结导出剥离 `roomId`、零网络上传；
+  - 🛡️ **Secret Shield 请求头脱敏加固**：新增遮盖 `Authorization` 多方案与 `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` 请求头，复用占位符白名单保留占位符与图片 base64；
+  - 🧪 **质量与单测升级**：从 6 套 / 58 个用例扩展到 **15 套单测 / 215 个测试用例全绿**，CI 补齐全部新增 UI 模块语法检查与零泄露隐私扫描。
 - **v0.1.6（双原版桌面端原生协同 & 统一远程 MCP 网关）**
   - 🖥️ **双原版桌面端默认主通道**：Gemini 桌面端与 Meta Muse 桌面端原生协同，8086 网页桥（`@网页gemini`）与 47822 多员工池（`@muse-ops`）作为无缝备选与专项分流；
   - 🔐 **统一远程 MCP 网关（`:47881`）**：洁净室 OAuth 2.1（PKCE S256）+ 一次性 PIN、Secret Shield 出站脱敏、Tailscale Funnel 支持；

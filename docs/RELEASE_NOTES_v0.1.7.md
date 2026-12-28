@@ -1,6 +1,6 @@
 # 上帝的牛马办公室 v0.1.7
 
-这一版把总指挥室从「能聊天」推进到「能干活、能管房、能审 diff」的工作台：**房间生命周期与智能排序**、**工作台交互升级与 Git Diff 审阅抽屉**、**Git Worktree 隔离工作区**、**统一审批/待办与定时自动化中心（含 Happy 手机端同步）**，并补上桌面端的**最小化到系统托盘**；单测也从 6 套 / 58 个用例扩到 **13 套 / 180 个用例全绿**。
+这一版把总指挥室从「能聊天」推进到「能干活、能管房、能审 diff」的工作台：**房间生命周期与智能排序**、**工作台交互升级与 Git Diff 审阅抽屉**、**Git Worktree 隔离工作区**、**统一审批/待办与定时自动化中心（含 Happy 手机端同步）**、**4 列自动化看板与小队编制预设**、**倒后镜（Rearview）零隐私诚实足迹账本**、**Secret Shield 请求头脱敏加固**，并补上桌面端的**最小化到系统托盘**；单测也从 6 套 / 58 个用例扩到 **15 套 / 215 个用例全绿**。
 
 ## 本版亮点
 
@@ -34,8 +34,24 @@
   - Windows 新增**单实例唤醒互斥量**（注册窗口消息 `AgentHubShell_WakeFromTray`）：再次启动不再开第二个进程，而是唤醒已在托盘里的主窗口。
   - `shell-win` 与 `shell-electron` **双壳统一**：停靠窗口在最小化时零漏出隐藏，恢复后重新收拢。
 
+- **4 列自动化看板与小队编制预设（4-Column Automated Boards & Squad Presets）**
+  - 看板采用服务端状态机 **`todo → doing → review → done`** 四列（`hub/lib/boards.mjs` + `ui/boards-panel.js`，路由 `/api/boards`）。
+  - 点击**「开始执行」**由服务端**原子建房**（可选同时创建**独立 Git Worktree 分支**），自动注入 **Standing Orders** 与 **`[Board context]`** 派单；正文 / 上下文内误写的 `@` 一律转为全角以防误唤醒。
+  - 完工后卡片**自动滑入「待验收」**列（`review`）；若派发需要审批则标记 **`needsYou`** 留在 `doing` 列；待验收卡片可**一键跳到 Diff 抽屉**进行审阅。
+  - 内置 **4 套编制预设**：`solo`（单兵直派）/ `dev-squad`（开发小队）/ `review-squad`（审查小队）/ `research-squad`（调研小队），各自附带对应的常设指令（Standing Orders）。
+
+- **倒后镜（Rearview）零隐私诚实足迹账本（Rearview Zero-Privacy Honest Footprint Ledger）**
+  - 仅记录 **13 个封闭词表系统站点**（`dispatch`、`route`、`loop_guard`、`quota_guard`、`desktop_bridge`、`inbox`、`cospan`、`worktree`、`approval`、`board`、`mcp`、`tool`、`mobile_sync`），**fail-closed 丢弃未知名称**，不写 prompt、路径、文件名或身份。
+  - 使用**分钟级 UTC 时间戳**（`YYYY-MM-DDTHH:MMZ`）与**单调降级状态**（`✓ → ? → !`，失败不被后续重试成功抹除）。
+  - **60 分钟未收尾**的开放链诚实落为 `?`（未知），而不是 `✓`。
+  - 支持**双栏 JSONL / 文本冻结导出**（`POST /api/rearview/freeze`），导出时自动剥离 `roomId`；全程**零网络上传通道**。
+
+- **Secret Shield 请求头脱敏加固（Secret Shield Auth Header Hardening）**
+  - 新增遮盖 **`Authorization: Bearer / Token / Basic / ApiKey`**（8+ 字符不透明令牌）以及 **`X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token`** 请求头。
+  - 继续复用**占位符白名单**，保留 `YOUR_TOKEN`、`process.env.API_KEY`、`REPLACE_ME` 等占位符与图片 base64 数据，不被误伤。
+
 - **质量与单测升级（Expanded Test & CI Gates）**
-  - 单测从 **6 套 / 58 个用例**扩展到 **13 套 / 180 个测试用例全绿**（`npm test`）：新增房间生命周期 `rooms`、Git Diff `git-diff`、工作台 UI 辅助 `p1-ui-helpers` / `p2-ui-helpers`、消息队列 `room-queue`、Worktree 隔离 `worktree`、审批与自动化中心 `approval-center` 共 7 套新测试。
+  - 单测从 **6 套 / 58 个用例**扩展到 **15 套 / 215 个测试用例全绿**（`npm test`）：新增房间生命周期 `rooms`、Git Diff `git-diff`、工作台 UI 辅助 `p1-ui-helpers` / `p2-ui-helpers`、消息队列 `room-queue`、Worktree 隔离 `worktree`、审批与自动化中心 `approval-center`、倒后镜 `rearview`、4 列看板 `boards` 共 9 套新测试。
   - CI 补齐全部新增 UI 模块的语法检查，并继续强制执行零泄露隐私扫描。
 
 ## 📥 下载指引
@@ -91,8 +107,24 @@
   - Windows gains a **single-instance wake mutex** (registered window message `AgentHubShell_WakeFromTray`): a second launch wakes the existing tray window instead of spawning another process.
   - **`shell-win` and `shell-electron` behave the same**, and docked windows hide with zero leakage when minimized, then re-tuck on restore.
 
+- **4-Column Automated Boards & Squad Presets**
+  - A server-side **`todo → doing → review → done`** state machine (`hub/lib/boards.mjs` + `ui/boards-panel.js`, routes under `/api/boards`).
+  - Clicking **"Start"** creates the room **atomically on the server** (optionally with a **dedicated Git Worktree branch**) and dispatches with **Standing Orders** and **`[Board context]`** injected; stray `@` characters in the body or context are converted to full-width to avoid false engine wakes.
+  - On completion the card **slides automatically into "Review"** (`review`); when a dispatch needs approval it is flagged **`needsYou`** and stays in `doing`; a review card can **jump straight to the Diff drawer**.
+  - Four built-in **squad presets**: `solo`, `dev-squad`, `review-squad` and `research-squad`, each with its own Standing Orders.
+
+- **Rearview Zero-Privacy Honest Footprint Ledger**
+  - Records only a **closed vocabulary of 13 system waypoints** (`dispatch`, `route`, `loop_guard`, `quota_guard`, `desktop_bridge`, `inbox`, `cospan`, `worktree`, `approval`, `board`, `mcp`, `tool`, `mobile_sync`), **fails closed by dropping any unknown name**, and never writes prompts, paths, filenames or identities.
+  - Uses **minute-granularity UTC timestamps** (`YYYY-MM-DDTHH:MMZ`) and a **monotonic degrading status** (`✓ → ? → !`), so a failure is never erased by a later successful retry.
+  - Chains left **open for 60 minutes** honestly land as `?` (unknown) rather than `✓`.
+  - Supports a **two-column JSONL / text freeze export** (`POST /api/rearview/freeze`) that strips `roomId`, with **zero network upload channel**.
+
+- **Secret Shield Auth Header Hardening**
+  - Now also masks **`Authorization: Bearer / Token / Basic / ApiKey`** (8+ character opaque tokens) and **`X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token`** headers.
+  - Still reuses the **placeholder allow-list**, preserving placeholders such as `YOUR_TOKEN`, `process.env.API_KEY` and `REPLACE_ME` as well as image base64 data.
+
 - **Expanded Test & CI Gates**
-  - Unit coverage grew from **6 suites / 58 cases** to **13 suites / 180 test cases, all green** (`npm test`): seven new suites cover room lifecycle (`rooms`), Git diff (`git-diff`), workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`), message queue (`room-queue`), Worktree isolation (`worktree`) and the approval & automations center (`approval-center`).
+  - Unit coverage grew from **6 suites / 58 cases** to **15 suites / 215 test cases, all green** (`npm test`): nine new suites cover room lifecycle (`rooms`), Git diff (`git-diff`), workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`), message queue (`room-queue`), Worktree isolation (`worktree`), the approval & automations center (`approval-center`), Rearview (`rearview`) and 4-column boards (`boards`).
   - CI now syntax-checks every new UI module and keeps the mandatory zero-leak privacy scan.
 
 ### 📥 Download Guide

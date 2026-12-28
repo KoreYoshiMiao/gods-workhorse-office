@@ -109,9 +109,11 @@ Verify that `shell-win\bin\AgentHubShell.exe` exists and the compiler exited wit
    - `GET http://127.0.0.1:47880/api/state` returns live **6-engine** state JSON (`dsh`, `codex`, `claude`, `gemini_web`, `agy`, `muse-ops`)
    - `GET http://127.0.0.1:47880/mcp` returns `version: "0.1.7"` and all 8 `office_*` tools (including `office_request_approval`)
    - `GET http://127.0.0.1:47880/api/approvals` and `GET http://127.0.0.1:47880/api/automations` return the unified approval/automation snapshot (`200 OK`)
+   - `GET http://127.0.0.1:47880/api/boards` returns the board list plus `squadPresets` (`200 OK`); `POST /api/boards/:boardId/cards/:cardId/move` drives the 4-column `todo → doing → review → done` state machine
+   - `GET http://127.0.0.1:47880/api/rearview` returns the zero-privacy footprint ledger stats + entries (`200 OK`); `POST /api/rearview/freeze` returns the redacted JSONL freeze snapshot
    - `GET http://127.0.0.1:47881/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` return HTTP 200 JSON
    - `GET http://127.0.0.1:47880/api/events` streams an initial `agent_state` SSE payload
-3. Run syntax checks, full unit test suite (**13 suites / 180 tests**), and privacy scanner from the repo root:
+3. Run syntax checks, full unit test suite (**15 suites / 215 tests**), and privacy scanner from the repo root:
    ```powershell
    npm.cmd run check
    npm.cmd test

@@ -88,14 +88,14 @@
 - [ ] **操作：** 打开「插件与部署库」，点击卡片的「体检」「启动/重启」「应用补丁 / 还原补丁」及 Happy 配置「保存并热更新」。
   - **预期：** 状态刷新准确；改写 `happy.toml` / `mcp.toml` 前自动生成 `.bak-*` 备份，绝不暴露明文密钥。
 
-## 场景十：全量自动化语法检查与 13 套单测（180 个用例）
+## 场景十：全量自动化语法检查与 15 套单测（215 个用例）
 
 - [ ] **操作：** 在仓库根目录运行：
   ```powershell
   npm.cmd run check
   npm.cmd test
   ```
-  - **预期：** 全部核心 JS/MJS 文件（含 `git-diff.mjs`、`worktree.mjs`、`approval-center.mjs` 与全部新增 UI 模块）语法检查退出码 `0`；**13 套单测共 180 个用例全部通过，0 失败**（`rooms`、`git-diff`、`p1-ui-helpers`、`room-queue`、`desktop-bridge`、`desktop-inbox`、`happy-sync`、`muse-watcher`、`remote-gateway`、`transcript-watcher`、`worktree`、`approval-center`、`p2-ui-helpers`）；PowerShell 脚本（`start-agenthub.ps1`、`register-hub-autostart.ps1`、`uia-driver.ps1`）解析 `0` 错误；`scripts/build-shell.ps1` 编译 `0 errors, 0 warnings`。
+  - **预期：** 全部核心 JS/MJS 文件（含 `git-diff.mjs`、`worktree.mjs`、`approval-center.mjs`、`rearview.mjs`、`boards.mjs` 与全部新增 UI 模块）语法检查退出码 `0`；**15 套单测共 215 个用例全部通过，0 失败**（`rooms`、`git-diff`、`p1-ui-helpers`、`room-queue`、`desktop-bridge`、`desktop-inbox`、`happy-sync`、`muse-watcher`、`remote-gateway`、`transcript-watcher`、`worktree`、`approval-center`、`p2-ui-helpers`、`rearview`、`boards`）；PowerShell 脚本（`start-agenthub.ps1`、`register-hub-autostart.ps1`、`uia-driver.ps1`）解析 `0` 错误；`scripts/build-shell.ps1` 编译 `0 errors, 0 warnings`。
 
 ## 场景十一：推送前隐私扫描门禁
 
@@ -148,6 +148,20 @@
   - **预期：** 不会出现第二个进程/第二个托盘图标；旧实例通过 `AgentHubShell_WakeFromTray` 消息被唤醒到前台。
 - [ ] **操作：** 最小化前后各切一次 `Gemini 桌面端` / `Muse 桌面端` 页签。
   - **预期：** 托盘最小化时停靠窗口零漏出隐藏，恢复后重新贴合收拢，`shell-win` 与 `shell-electron` 行为一致。
+
+## 场景十七：4 列自动化看板与编制预设
+
+- [ ] **操作：** 打开 4 列看板（`todo → doing → review → done`），在 `todo` 新建一张卡片，选择编制预设（`solo` / `dev-squad` / `review-squad` / `research-squad`，可选「独立 Git Worktree 分支」），点击「开始执行」。
+  - **预期：** 服务端原子建房（勾选 Worktree 时同时生成独立分支），卡片由 `todo` 移入 `doing` 并绑定 `roomId`；派单正文附带 Standing Orders 与 `[Board context]`，正文 / 上下文里误写的 `@` 全部转为全角，不会误唤醒其他引擎。
+- [ ] **操作：** 等待该卡片所属房间派单完工（需要审批的卡片走审批中心），再查看卡片所在列。
+  - **预期：** 完工后卡片**自动滑入「待验收」（`review`）**；需审批的卡片标记 `needsYou` 留在 `doing`；在「待验收」卡片上点击**「Diff 审阅」**一键跳到 Diff 抽屉审查该房间改动。
+
+## 场景十八：倒后镜（Rearview）零隐私足迹账本
+
+- [ ] **操作：** 打开「倒后镜」面板（或请求 `GET /api/rearview`），查看统计与足迹列表。
+  - **预期：** 仅出现 13 个封闭词表系统站点（`dispatch`、`route`、`loop_guard`、`quota_guard`、`desktop_bridge`、`inbox`、`cospan`、`worktree`、`approval`、`board`、`mcp`、`tool`、`mobile_sync`），未知名称被丢弃；时间戳为分钟级 UTC（`YYYY-MM-DDTHH:MMZ`），状态单调降级 `✓ → ? → !`；60 分钟未收尾的开放链诚实落为 `?`。
+- [ ] **操作：** 点击「冻结导出」（`POST /api/rearview/freeze`），检查导出的快照内容。
+  - **预期：** 导出为双栏 JSONL / 文本快照，字段只含 `id`、`ts`、`chain`、`status`，**自动剥离 `roomId`**；全程零网络上传。
 
 ---
 
@@ -210,4 +224,4 @@
 ### M7：shell-electron 窗口、快捷键与门禁
 
 - [ ] **操作：** 启动 shell-electron，切换全部标签并测试拖拽缩放、Retina 缩放及 `Cmd+C/V/A/Z`，再在仓库根执行 `npm run check && npm test && bash scripts/scan-privacy.sh`。
-  - **预期：** 单一原生窗口无白屏/错位，常规编辑快捷键有效，**180/180** 单测通过（13 套）且隐私扫描 **0 问题**。
+  - **预期：** 单一原生窗口无白屏/错位，常规编辑快捷键有效，**215/215** 单测通过（15 套）且隐私扫描 **0 问题**。

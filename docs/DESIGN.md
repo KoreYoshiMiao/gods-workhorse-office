@@ -68,6 +68,7 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
   - Aggregates all 8 `office_*` tools (including `office_request_approval`) with an optional, user-installed external stdio tool engine in `services/local-tool-engine/` (cleanly separated from this MIT repo; strictly serializes `desktop_*` calls via resource lock).
   - **Clean-room OAuth 2.1 + PKCE S256**: RFC 9728 / 8414 / 7591 metadata, Dynamic Client Registration, scrypt-hashed **one-time PIN** (loopback-only retrieval, 5 failures → 5-minute lockout), plus per-client SecretPath (`/mcp/c/:clientId/:secret`) and Bearer auth.
   - **Secret Shield Outbound Redaction**: Redacts PEM keys, API keys (`sk-*`, `AIza*`, `gh*_*`, `github_pat_*`), Bearer tokens, and secret assignments from `office_*` responses on both `/mcp` and `/mcp/c/:clientId/:secret` while preserving code identifiers, placeholders, and `type === "image"` base64 payloads.
+  - **Secret Shield Auth Header Hardening**: The redactor additionally masks `Authorization` headers with any common scheme (`Bearer` / `Token` / `Basic` / `ApiKey`, 8+ char opaque tokens) and header-style API keys (`X-API-Key`, `X-Auth-Token`, `Api-Key`, `Access-Token`, `X-Api-Key`). A shared `isPlaceholderSecret` allow-list (`YOUR_*`, `REPLACE_WITH_*`, `REPLACE_ME`, `EXAMPLE`, `REDACTED`, `PLACEHOLDER`, `CHANGEME`, `process.env.*`, `{{...}}`, `<...>`) keeps placeholders like `YOUR_TOKEN` / `process.env.API_KEY` and image base64 payloads untouched.
   - **Tailscale Funnel Integration**: Read-only probing via `TAILSCALE_FUNNEL_URL` / `OFFICE_FUNNEL_URL`; Hub never exposes plaintext credentials.
 
 ### 3.4 Zero-Token Mobile / iPad Sync (`hub/lib/happy-sync.mjs`)
@@ -100,6 +101,19 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 - Windows registers the `AgentHubShell_WakeFromTray` window message in `Program.cs` / `MainForm.cs` as a **single-instance wake mutex**: launching `AgentHubShell.exe` again wakes the existing tray window instead of opening a second process.
 - Both `shell-win` and `shell-electron` hide all docked windows on minimize and re-tuck them on restore (`SetOwnerMinimized` + `RefreshGeometry`), so tray/minimize never leaks a floating docked window.
 
+### 3.9 4-Column Automated Boards & Squad Presets (`hub/lib/boards.mjs`, `ui/boards-panel.js`)
+
+- **State machine**: `BOARD_COLUMNS = ["todo", "doing", "review", "done"]` is the single source of truth; `createBoardStore()` persists boards/cards atomically (temp file + rename, corrupt/empty file self-heals to a default board) in `hub/data/boards.json`.
+- **Dispatch flow**: moving a card to `doing` without an existing `roomId` triggers the server-side "Start" state machine (`POST /api/boards/:boardId/cards/:cardId/move`): it atomically creates a room (with `useWorktree: true`, a dedicated Git Worktree branch via `createRoomWorktree`, rolling back on failure), binds `card.roomId` and dispatches `buildBoardDispatchPrompt(...)` — which injects `[Standing Orders]` for the card's `squadPreset` plus a `[Board context]` block and converts every stray `@` in body/context to full-width `＠` so only the caller's `@mention` wakes the target engine.
+- **Settlement hooks**: `onRoomDispatchStarted` / `onRoomDispatchSettled` keep the card in sync — success slides `doing → review` (待验收 / Review), `needsApproval` sets status `needsYou` without leaving `doing`, failures stay in `doing` with `status: "error"`. The panel exposes a one-click **Diff review** jump (`onOpenDiff`) for review cards.
+- **Squad presets**: `SQUAD_PRESETS` ships `solo` (dsh), `dev-squad` (codex), `review-squad` (claude) and `research-squad` (gemini_web), each with its own Standing Orders; `getSquadPreset` resolves a preset id.
+
+### 3.10 Rearview Zero-Privacy Honest Footprint Ledger (`hub/lib/rearview.mjs`)
+
+- **Closed vocabulary**: records only the 13 system waypoints in `WAYPOINTS` (`dispatch`, `route`, `loop_guard`, `quota_guard`, `desktop_bridge`, `inbox`, `cospan`, `worktree`, `approval`, `board`, `mcp`, `tool`, `mobile_sync`); any unknown waypoint is dropped fail-closed, and nothing else (prompt, path, filename, error text, identity) is ever persisted.
+- **Honest timestamps & status**: timestamps are minute-granularity UTC (`YYYY-MM-DDTHH:MMZ`); status degrades monotonically `✓ → ? → !` via `downgradeStatus`, so a failure is never erased by a later successful retry. Open chains left unfinished for `staleMs` (60 minutes by default) are swept honestly to `?` (unknown) rather than `✓`.
+- **Export**: `freezeSnapshot()` returns a two-column JSONL (`text` + `jsonl`) freeze that strips `roomId` (public columns: `id`, `ts`, `chain`, `status`); `GET /api/rearview` exposes `stats` + `list`, `POST /api/rearview/freeze` returns the snapshot. The ledger has **zero network upload channel**.
+
 ---
 
 ## 4. Safety, Anti-Ban & Privacy Invariants
@@ -110,5 +124,5 @@ Compiled locally in ~1–2s via Windows built-in `csc.exe` + Edge WebView2 (`Age
 - **95% Weekly Quota Hard Fuse**: `services/muse-quota-guard/` reads local `muse.sqlite` read-only and blocks all mutating calls at `>= 95%` weekly usage or `additional.usedPercent > 0%` (shared across Meta Muse Desktop and 47822 pool).
 - **Automated Verification Gates**:
   - `npm run check`: syntax verification across all core JS/MJS modules (including the new `hub/lib/git-diff.mjs`, `worktree.mjs`, `approval-center.mjs` and all new UI modules);
-  - `npm test`: **13 unit test suites / 180 test cases** covering the desktop bridge, desktop inbox, Happy sync, MuseWatcher, remote gateway (OAuth + Secret Shield), TranscriptWatcher, room lifecycle (`rooms`), Git diff (`git-diff`), per-room message queue (`room-queue`), Worktree isolation (`worktree`), approval & automations center (`approval-center`), and the workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`);
+  - `npm test`: **15 unit test suites / 215 test cases** covering the desktop bridge, desktop inbox, Happy sync, MuseWatcher, remote gateway (OAuth + Secret Shield), TranscriptWatcher, room lifecycle (`rooms`), Git diff (`git-diff`), per-room message queue (`room-queue`), Worktree isolation (`worktree`), approval & automations center (`approval-center`), the workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`), Rearview (`rearview`), and 4-column boards (`boards`);
   - `scripts/scan-privacy.ps1` / `scripts/scan-privacy.sh`: mandatory pre-push zero-leak scan blocking personal paths, keys, JWTs, emails, and forbidden binaries.

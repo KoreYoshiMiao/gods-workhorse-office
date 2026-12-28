@@ -21,6 +21,7 @@ import {
 import { createRoomQueueStore, renderQueueTray as renderQueueTrayView } from "./room-queue.js";
 import { formatWorktreeBadgeText, openWorktreeModal } from "./worktree-panel.js";
 import { computeAttentionCount, createApprovalCenterPanel } from "./approval-center.js";
+import { createBoardsController } from "./boards-panel.js?v=15";
 import {
   appendConsole,
   applyHealthUi,
@@ -79,6 +80,9 @@ const UI_I18N = {
     healthShort: "体检",
     privacyBtn: "隐私扫描",
     privacyShort: "扫描",
+    rearviewBtn: "倒后镜",
+    rearviewShort: "足迹",
+    rearviewTitle: "倒后镜 · 零隐私足迹账本",
     themeLight: "浅色",
     themePaper: "纸墨",
     themeSystem: "系统",
@@ -134,6 +138,8 @@ const UI_I18N = {
     btnDiffTitle: "Git 变更审查抽屉",
     approvalTitle: "待办审批与自动化中心",
     approvalLabel: "待办",
+    boardsLabel: "看板",
+    boardsTitle: "自动化看板",
     paletteApprovalTitle: "打开待办与自动化中心",
     paletteApprovalSub: "审批、桌面收件箱积压、系统告警与定时自动化",
     worktreeMerge: "合并归档",
@@ -203,6 +209,9 @@ const UI_I18N = {
     healthShort: "Check",
     privacyBtn: "Privacy Scan",
     privacyShort: "Scan",
+    rearviewBtn: "Rearview",
+    rearviewShort: "Log",
+    rearviewTitle: "Rearview · Privacy-Preserving Ledger",
     themeLight: "Light",
     themePaper: "Paper",
     themeSystem: "Auto",
@@ -258,6 +267,8 @@ const UI_I18N = {
     btnDiffTitle: "Git diff review drawer",
     approvalTitle: "Approvals & Automation Center",
     approvalLabel: "Inbox",
+    boardsLabel: "Boards",
+    boardsTitle: "Automation Boards",
     paletteApprovalTitle: "Open Approvals & Automation Center",
     paletteApprovalSub: "Approvals, desktop inbox backlog, system alerts & scheduled automations",
     worktreeMerge: "Merge & Archive",
@@ -360,6 +371,7 @@ let currentDispatchMode = "act";
 let roomQueue = null;
 let diffDrawer = null;
 let approvalPanel = null;
+let boardsController = null;
 let commandPalette = null;
 let desktopNotifier = null;
 let queuedDispatchRunning = false;
@@ -499,6 +511,8 @@ function applyLang(lang, persist = true) {
   setSpan("#btn-health .rail-action-short", dict.healthShort);
   setSpan("#btn-privacy .rail-action-label", dict.privacyBtn);
   setSpan("#btn-privacy .rail-action-short", dict.privacyShort);
+  setSpan("#btn-rearview .rail-action-label", dict.rearviewBtn);
+  setSpan("#btn-rearview .rail-action-short", dict.rearviewShort);
   updateRailPinButton();
   setSpan('#theme-switch [data-theme-mode="light"] span', dict.themeLight);
   setSpan('#theme-switch [data-theme-mode="paper"] span', dict.themePaper);
@@ -523,6 +537,7 @@ function applyLang(lang, persist = true) {
   setSpan("#btn-launch-all span", dict.launchAll);
   setSpan("#btn-lang", dict.langToggle);
   setSpan("#btn-diff-drawer .header-tool-label", dict.diffTitle);
+  setSpan("#btn-boards .boards-label", dict.boardsLabel);
   setSpan("#btn-approval-center .approval-label", dict.approvalLabel);
   setSpan("#btn-worktree-merge", dict.worktreeMerge);
 
@@ -533,6 +548,8 @@ function applyLang(lang, persist = true) {
   setTitle("#btn-cmdk", dict.btnCmdkTitle);
   setTitle("#btn-notify-toggle", dict.btnNotifyTitle);
   setTitle("#btn-diff-drawer", dict.btnDiffTitle);
+  setTitle("#btn-boards", dict.boardsTitle);
+  setTitle("#btn-rearview", dict.rearviewTitle);
   setTitle("#btn-approval-center", dict.approvalTitle);
   setTitle("#btn-worktree-merge", dict.worktreeMergeTitle);
   setTitle("#room-worktree-pill", dict.worktreePillTitle);
@@ -1049,6 +1066,33 @@ function initP2Controllers() {
     });
   }
 
+  if (!boardsController) {
+    boardsController = createBoardsController({
+      api,
+      getLang: () => currentLang,
+      getDefaultCwd: () => activeRoom()?.cwd || "",
+      onOpenRoom: (roomId) => {
+        switchTab("command");
+        if (roomId) void selectRoom(roomId);
+      },
+      onOpenDiff: async (roomId) => {
+        switchTab("command");
+        if (roomId) await selectRoom(roomId);
+        if (diffDrawer && !diffDrawer.isOpen()) toggleDiffDrawer();
+      },
+      onToast: (message, kind) => showToast(message, kind === "success" ? "ok" : kind || "info")
+    });
+  }
+
+  const btnBoards = document.getElementById("btn-boards");
+  if (btnBoards) {
+    btnBoards.addEventListener("click", () => {
+      if (!boardsController) return;
+      if (boardsController.isOpen()) boardsController.close();
+      else boardsController.open();
+    });
+  }
+
   const openCurrentWorktree = () => {
     const room = activeRoom();
     if (!room) return;
@@ -1503,6 +1547,8 @@ function connectSse() {
             );
           }
         }
+      } else if (data?.type === "board_update") {
+        boardsController?.handleSseEvent("board_update", data);
       } else if (data?.type === "room_busy") {
         syncBusyRoomIds(data.busyRoomIds);
       } else if (data?.type === "room_message" && data.message) {
@@ -1568,6 +1614,7 @@ function connectSse() {
   eventSource.addEventListener("room_list", handlePayload);
   eventSource.addEventListener("room_message", handlePayload);
   eventSource.addEventListener("room_busy", handlePayload);
+  eventSource.addEventListener("board_update", handlePayload);
   eventSource.onmessage = handlePayload;
 }
 
@@ -2934,6 +2981,164 @@ async function checkRepoUpdate(force = false) {
   }
 }
 
+async function openRearviewModal() {
+  const isEn = currentLang === "en";
+  let payload;
+  try {
+    payload = await api("/api/rearview?limit=20");
+  } catch (err) {
+    showToast(
+      isEn ? `Failed to load Rearview ledger: ${err.message}` : `读取倒后镜账本失败：${err.message}`,
+      "error"
+    );
+    return;
+  }
+
+  const stats = payload?.stats || { total: 0, ok: 0, unknown: 0, fail: 0 };
+  const entries = Array.isArray(payload?.entries) ? payload.entries.slice(0, 20) : [];
+
+  openModal({
+    title: isEn ? "Rearview · Privacy-Preserving Ledger" : "倒后镜 · 零隐私足迹账本",
+    bodyHtml: "",
+    actions: [
+      {
+        label: isEn ? "Export Snapshot (.jsonl)" : "导出脱敏快照 (.jsonl)",
+        className: "btn btn-primary",
+        onClick: async () => {
+          try {
+            const frozen = await api("/api/rearview/freeze", { method: "POST" });
+            const text = typeof frozen?.jsonl === "string" ? frozen.jsonl : "";
+            const blob = new Blob([text], { type: "application/x-ndjson;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `rearview-snapshot-${new Date().toISOString().slice(0, 10)}.jsonl`;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            showToast(
+              isEn
+                ? `Exported ${Number(frozen?.count || 0)} entries locally (zero upload)`
+                : `已本地导出 ${Number(frozen?.count || 0)} 条脱敏快照（零上传）`,
+              "ok"
+            );
+          } catch (err) {
+            showToast(
+              isEn ? `Snapshot export failed: ${err.message}` : `导出快照失败：${err.message}`,
+              "error"
+            );
+          }
+        }
+      },
+      {
+        label: isEn ? "Close" : "关闭",
+        className: "btn btn-ghost",
+        onClick: closeModal
+      }
+    ]
+  });
+
+  const bodyEl = document.getElementById("modal-body");
+  if (!bodyEl) return;
+
+  const summary = document.createElement("div");
+  summary.style.display = "grid";
+  summary.style.gridTemplateColumns = "repeat(4, minmax(0, 1fr))";
+  summary.style.gap = "8px";
+  summary.style.marginBottom = "12px";
+
+  const metrics = [
+    { label: isEn ? "Total" : "总计", value: Number(stats.total || 0) },
+    { label: "✓", value: Number(stats.ok || 0) },
+    { label: "?", value: Number(stats.unknown || 0) },
+    { label: "!", value: Number(stats.fail || 0) }
+  ];
+  for (const item of metrics) {
+    const card = document.createElement("div");
+    card.style.padding = "8px 10px";
+    card.style.borderRadius = "8px";
+    card.style.background = "var(--surface-2, rgba(127,127,127,0.1))";
+    card.style.textAlign = "center";
+
+    const valEl = document.createElement("div");
+    valEl.style.fontSize = "18px";
+    valEl.style.fontWeight = "700";
+    valEl.textContent = String(item.value);
+
+    const lblEl = document.createElement("div");
+    lblEl.style.fontSize = "12px";
+    lblEl.style.opacity = "0.75";
+    lblEl.textContent = item.label;
+
+    card.appendChild(valEl);
+    card.appendChild(lblEl);
+    summary.appendChild(card);
+  }
+  bodyEl.appendChild(summary);
+
+  const hint = document.createElement("p");
+  hint.style.fontSize = "12px";
+  hint.style.opacity = "0.75";
+  hint.style.margin = "0 0 8px";
+  hint.textContent = isEn
+    ? "Closed-vocabulary waypoints only · zero prompts, paths, or raw errors persisted."
+    : "仅记录闭集站点与状态 · 绝不落盘 prompt、路径或错误原文（最近 20 条）。";
+  bodyEl.appendChild(hint);
+
+  const listWrap = document.createElement("div");
+  listWrap.style.maxHeight = "280px";
+  listWrap.style.overflow = "auto";
+  listWrap.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  listWrap.style.fontSize = "12px";
+  listWrap.style.display = "flex";
+  listWrap.style.flexDirection = "column";
+  listWrap.style.gap = "4px";
+
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.style.opacity = "0.7";
+    empty.style.padding = "12px 0";
+    empty.textContent = isEn ? "No entries recorded yet." : "暂无足迹记录。";
+    listWrap.appendChild(empty);
+  } else {
+    for (const entry of entries) {
+      const row = document.createElement("div");
+      row.style.display = "grid";
+      row.style.gridTemplateColumns = "132px 92px 1fr 22px";
+      row.style.gap = "8px";
+      row.style.padding = "4px 6px";
+      row.style.borderRadius = "6px";
+      row.style.background = "var(--surface-2, rgba(127,127,127,0.08))";
+
+      const tsEl = document.createElement("span");
+      tsEl.textContent = String(entry?.ts || "");
+
+      const idEl = document.createElement("span");
+      idEl.style.opacity = "0.8";
+      idEl.textContent = String(entry?.id || "");
+
+      const chainEl = document.createElement("span");
+      chainEl.style.overflow = "hidden";
+      chainEl.style.textOverflow = "ellipsis";
+      chainEl.style.whiteSpace = "nowrap";
+      chainEl.textContent = String(entry?.chain || "");
+
+      const statusEl = document.createElement("span");
+      statusEl.style.fontWeight = "700";
+      statusEl.style.textAlign = "right";
+      statusEl.textContent = String(entry?.status || "?");
+
+      row.appendChild(tsEl);
+      row.appendChild(idEl);
+      row.appendChild(chainEl);
+      row.appendChild(statusEl);
+      listWrap.appendChild(row);
+    }
+  }
+  bodyEl.appendChild(listWrap);
+}
+
 async function openHealthCheckModal() {
   const h = await pollHealth();
   if (!h) {
@@ -3098,6 +3303,10 @@ function bindEvents() {
     } catch (err) {
       showToast(`隐私扫描失败：${err.message}`, "error");
     }
+  });
+
+  document.getElementById("btn-rearview")?.addEventListener("click", () => {
+    void openRearviewModal();
   });
 
   document.getElementById("commander-badge")?.addEventListener("click", openCommanderModal);

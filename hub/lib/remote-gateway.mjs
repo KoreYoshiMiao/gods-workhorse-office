@@ -250,6 +250,14 @@ const GOOGLE_API_KEY_RE = /(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{20,}/g;
 const GITHUB_CLASSIC_TOKEN_RE = /(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9_]{20,}/g;
 const GITHUB_PAT_RE = /(?<![A-Za-z0-9_])github_pat_[A-Za-z0-9_]{20,}/g;
 const BEARER_TOKEN_RE = /\b(Bearer\s+)([A-Za-z0-9._~+\/=-]{16,})/gi;
+// Authorization header with any of the common schemes. Tokens of 8+ opaque
+// chars are masked; placeholders (YOUR_TOKEN, process.env.X, <token>, ...) are
+// protected by isPlaceholderSecret() and left untouched.
+const AUTH_SCHEME_TOKEN_RE =
+  /\b(Authorization\s*:\s*(?:Bearer|Token|Basic|ApiKey)\s+)([A-Za-z0-9._~+\/=-]{8,})/gi;
+// Header-style API keys (X-API-Key, X-Auth-Token, Api-Key, X-Api-Key, ...).
+const API_KEY_HEADER_RE =
+  /\b((?:X-)?(?:API[-_]?Key|Auth[-_]?Token|Access[-_]?Token)\s*:\s*)([^\s"',;)}\]]{8,})/gi;
 const ENV_ASSIGN_QUOTED_RE =
   /(?<![A-Za-z0-9_])((?:[A-Z][A-Z0-9_]*_)?(?:AUTH_TOKEN|API_KEY|SECRET_KEY|ACCESS_TOKEN|PASSWORD))(\s*=\s*)(\\"|["'])([^"'\r\n]+?)\3/g;
 const ENV_ASSIGN_UNQUOTED_RE =
@@ -273,6 +281,12 @@ export function redactGatewaySecrets(text) {
   out = out.replace(GITHUB_PAT_RE, (m) => (isPlaceholderSecret(m) ? m : "[REDACTED:GITHUB_TOKEN]"));
   out = out.replace(BEARER_TOKEN_RE, (m, prefix, token) =>
     isPlaceholderSecret(token) ? m : `${prefix}[REDACTED:BEARER_TOKEN]`,
+  );
+  out = out.replace(AUTH_SCHEME_TOKEN_RE, (m, prefix, token) =>
+    isPlaceholderSecret(token) ? m : `${prefix}[REDACTED:BEARER_TOKEN]`,
+  );
+  out = out.replace(API_KEY_HEADER_RE, (m, prefix, token) =>
+    isPlaceholderSecret(token) ? m : `${prefix}[REDACTED:API_KEY]`,
   );
   out = out.replace(ENV_ASSIGN_QUOTED_RE, (m, key, eq, quote, val) => {
     if (val.length < 4 || isPlaceholderSecret(val)) return m;

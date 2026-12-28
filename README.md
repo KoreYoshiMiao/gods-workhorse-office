@@ -110,8 +110,8 @@ In `v0.1.6`, **Gemini Desktop** and **Meta Muse Desktop** become the default pri
 5. **Meta Muse Desktop: Async Inbox + Read-Only Mirror + 95% Hard Fuse**  
    Adds an **`office_inbox` async inbox** (`office_pull_inbox` / `office_complete_inbox`) and **auto-wake prewarm**, so the desktop app is launched and woken before dispatch. **`MuseWatcher`** mirrors local SQLite in read-only mode, syncing Muse tasks and radar files into the **「📡 Muse 雷达与任务」** room and straight to your phone via Happy. Sub-roles support multi-employee routing via `@小缪:handle` / `@muse:handle`. The **95% weekly quota hard circuit-breaker** still protects your never-expiring paid balance. On Windows, an independent **Muse Desktop** (「Muse 桌面端」) native borderless tab docks the official Meta Muse desktop app (`Muse.Root.exe`, excluding the 100×72 topmost floating orb by window class and style), while the existing **Muse4AI** and **Happy** tabs keep one-click switching and stay resident prewarmed in the background.
 
-6. **Full 13-Suite Unit Coverage (180 Test Cases) + Bilingual Polish**  
-   Seven new suites cover room lifecycle, Git diff, the per-room message queue, Worktree isolation, the approval & automations center and the workbench UI helpers — **13 suites / 180 test cases, all green** (`npm test`). Also retained: full Simplified Chinese localization for **Muse4AI** (2,386 strings) & **Happy Desktop** (2,821 strings / 99.56%), instant **`中 / EN`** UI toggle, Light/Dark/System themes, one-click health check & repair, and background anti-throttling so Gemini & extensions stay responsive even while minimized.
+6. **Full 15-Suite Unit Coverage (215 Test Cases) + Bilingual Polish**  
+   Nine new suites cover room lifecycle, Git diff, the per-room message queue, Worktree isolation, the approval & automations center, the workbench UI helpers, the **4-column automated boards (with squad presets)** and the **Rearview zero-privacy footprint ledger** — **15 suites / 215 test cases, all green** (`npm test`). Also retained: full Simplified Chinese localization for **Muse4AI** (2,386 strings) & **Happy Desktop** (2,821 strings / 99.56%), instant **`中 / EN`** UI toggle, Light/Dark/System themes, one-click health check & repair, and background anti-throttling so Gemini & extensions stay responsive even while minimized.
 
 <p align="center">
   <img src="./docs/images/safety.webp" alt="95% Weekly Quota Guard" width="760" />
@@ -164,7 +164,7 @@ Stop and ask me whenever a login, CAPTCHA, or payment step is required.
 
 ## Highlights at a Glance (`v0.1.7`)
 
-Six highlights: strict `@mention` routing + loop protection, dual native desktop collaboration, the unified remote MCP gateway with clean-room OAuth 2.1, Gemini Desktop enhancements, Meta Muse Desktop enhancements, and the v0.1.7 workbench upgrade (room lifecycle, Git Diff drawer, Worktree isolation, approval & automations center, system tray) with 13 suites / 180 test cases.
+Six highlights: strict `@mention` routing + loop protection, dual native desktop collaboration, the unified remote MCP gateway with clean-room OAuth 2.1, Gemini Desktop enhancements, Meta Muse Desktop enhancements, and the v0.1.7 workbench upgrade (room lifecycle, Git Diff drawer, Worktree isolation, approval & automations center, **4-column automated boards + squad presets**, **Rearview zero-privacy footprint ledger**, **Secret Shield auth header hardening**, system tray) with 15 suites / 215 test cases.
 
 ## 🧩 New in the v0.1.7 Workbench
 
@@ -173,6 +173,9 @@ Six highlights: strict `@mention` routing + loop protection, dual native desktop
 - **Git Worktree isolation**: bind a dedicated branch and working directory when creating a room, inspect branch state, merge-and-archive in one click, with dirty-working-tree protection and automatic abort on conflict.
 - **Unified approval & automations center**: Pending / Scheduled automations / History tabs, live SSE badge, the 8th MCP tool `office_request_approval`, a 60-second scheduler, and zero-token phone approvals via Happy.
 - **System tray**: close-to-tray, double-click or menu restore, confirm-to-exit; Windows single-instance `AgentHubShell_WakeFromTray` wake with zero-leak docked windows.
+- **4-column automated boards + squad presets**: a server-side `todo → doing → review → done` state machine; "Start" atomically creates a room server-side (optionally on a dedicated Git Worktree branch) and dispatches with Standing Orders and `[Board context]` injected (stray `@` in body/context is converted to full-width), auto-slides into "Review" on completion (`needsYou` when approval is required), jumps to the Diff drawer with one click; four presets `solo` / `dev-squad` / `review-squad` / `research-squad` (`/api/boards`).
+- **Rearview zero-privacy footprint ledger**: 13 closed-vocabulary waypoints, fail-closed dropping of unknown names, minute-granularity UTC timestamps, monotonic degrading status (`✓ → ? → !`), open chains left 60 minutes honestly land as `?`, two-column JSONL freeze export that strips `roomId`, zero network upload (`/api/rearview`).
+- **Secret Shield auth header hardening**: masks `Authorization: Bearer / Token / Basic / ApiKey` (8+ char opaque tokens) and `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` headers while reusing the placeholder allow-list to preserve `YOUR_TOKEN`, `process.env.API_KEY`, `REPLACE_ME` and image base64 data.
 
 ---
 
@@ -215,7 +218,7 @@ bash services/muse-quota-guard/register-autostart.sh
 # Append --uninstall to remove
 ```
 
-**Run the test suites (13 suites / 180 cases):**
+**Run the test suites (15 suites / 215 cases):**
 ```bash
 npm test
 ```
@@ -240,6 +243,9 @@ See [docs/TESTING_GUIDE.md](./docs/TESTING_GUIDE.md) for the full end-to-end ver
 - **Workbench UX (`ui/command-palette.js` + `ui/room-queue.js` + `ui/diff-drawer.js` + `ui/worktree-panel.js`)**: `Ctrl+K` palette grouped into quick actions, rooms, archived rooms and engines; a per-room message queue serializes dispatches; `POST /api/rooms/:id/fork` forks a conversation; sidebar status filters and the running / needs-attention status ring; completion desktop notifications.
 - **Unified Approval & Automations Center (`hub/lib/approval-center.mjs` + `ui/approval-center.js`)**: `/api/approvals` (create / decide / inbox action) and `/api/automations` (create, update, delete, run-now) aggregate approvals, pending `desktopInbox` tasks and Muse quota alerts; the top-bar SSE badge updates live and a 60-second scheduler runs due automations serially; the 8th MCP tool `office_request_approval` lets any engine request a human decision; a compact snapshot (≤ 80 KiB) rides Happy Artifact KV to the phone for zero-token approvals.
 - **Minimize to System Tray (`shell-win/` + `shell-electron/`)**: closing the window minimizes to the tray; double-click restores, the context menu restores or fully exits; Windows registers the `AgentHubShell_WakeFromTray` window message for single-instance wake, and both shells hide docked windows on minimize and re-tuck them on restore.
+- **4-Column Automated Boards & Squad Presets (`hub/lib/boards.mjs` + `ui/boards-panel.js`)**: server-side `todo → doing → review → done` state machine with `/api/boards` CRUD and card moves; "Start" atomically creates a room (optionally with an isolated Git Worktree branch) and injects Standing Orders + `[Board context]` (stray `@` becomes full-width), auto-slides into Review on completion, flags `needsYou` when approval is required and links straight to the Diff drawer; four squad presets `solo` / `dev-squad` / `review-squad` / `research-squad`.
+- **Rearview Zero-Privacy Footprint Ledger (`hub/lib/rearview.mjs`)**: closed vocabulary of 13 waypoints with fail-closed dropping, minute-granularity UTC timestamps, monotonic degradation `✓ → ? → !`, `POST /api/rearview/freeze` two-column JSONL export that strips `roomId`, zero network upload.
+- **Secret Shield Auth Header Hardening (`hub/lib/remote-gateway.mjs`)**: masks `Authorization` (Bearer / Token / Basic / ApiKey) and `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` headers, reusing the placeholder allow-list to preserve `YOUR_TOKEN`, `process.env.API_KEY`, `REPLACE_ME` and image base64.
 - **`<270 KB` Native Windows Borderless Docking (`shell-win/`)**: Compiles in ~2s via built-in `csc.exe`, avoids cross-process `SetParent` and `WS_POPUP` swapchain breakage by combining `SetWindowRgn`, `GWLP_HWNDPARENT`, and `PerMonitorV2` DPI tracking across all 6 tabs; handles minimize and drag cleanly via `SetOwnerMinimized` and `RefreshGeometry` (zero orphaned floating windows) with Chrome / Electron anti-throttling flags built in.
 - **Zero-Token Mobile Sync (`hub/lib/happy-sync.mjs`)**: Connects directly to the local `happy-agent` pipe/socket, syncs rooms, messages, commander state, and compressed photo uploads purely over Artifact KV + SSE, uploads `assets/icon.png` as the Artifact cover logo, and supports opt-out via `AGENTHUB_HAPPY_SYNC=0`.
 - **Two-Layer Transparent Dispatch (`hub/server.mjs` + `hub/lib/cospan-watcher.mjs`)**: Exposes Streamable HTTP MCP at `http://127.0.0.1:47880/mcp` and zero-dep CLI `scripts/office-dispatch.mjs`; pairs proactive rules (`scripts/install-office-rules.mjs`) with a 3-second `cwd`-scoped passive mirror so external delegations stay visible without mixing projects.
@@ -270,7 +276,10 @@ Shared login profiles and history are preserved by default; delete data folders 
   - 🌿 **Git Worktree isolation**: bind a dedicated Git Worktree branch when creating a room, inspect branch state, merge-and-archive in one click with dirty-working-tree protection and automatic abort on conflict;
   - ✅ **Unified approval & automations center + mobile sync**: live SSE badge in the top bar, Pending / Scheduled automations / History tabs, 60-second scheduler, the 8th MCP tool `office_request_approval`, and zero-token Happy mobile approval drawer sync;
   - 🪟 **Minimize to system tray**: closing minimizes to tray, double-click / menu restore and full exit, Windows single-instance wake mutex (`AgentHubShell_WakeFromTray`), and zero-leak hiding of docked windows on both `shell-win` and `shell-electron`;
-  - 🧪 **Expanded quality gates**: from 6 suites / 58 cases to **13 suites / 180 test cases, all green**, with CI syntax checks for every new UI module and the zero-leak privacy scan.
+  - 📋 **4-column automated boards + squad presets**: server-side `todo → doing → review → done` state machine, "Start" atomically creates a room (optionally on an isolated Git Worktree branch) with Standing Orders + `[Board context]` dispatch, auto-slides into Review, flags `needsYou` for approvals and jumps to the Diff drawer, with four built-in squad presets;
+  - 🪞 **Rearview zero-privacy footprint ledger**: 13 closed-vocabulary waypoints, fail-closed dropping of unknown names, minute-granularity UTC timestamps, monotonic `✓ → ? → !` degradation, 60-minute open chains land `?`, two-column JSONL freeze export stripping `roomId`, zero network upload;
+  - 🛡️ **Secret Shield auth header hardening**: masks `Authorization` schemes and `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` headers while preserving placeholders and image base64 via the allow-list;
+  - 🧪 **Expanded quality gates**: from 6 suites / 58 cases to **15 suites / 215 test cases, all green**, with CI syntax checks for every new UI module and the zero-leak privacy scan.
 - **v0.1.6 (Dual Native Desktop Collaboration & Unified Remote MCP Gateway)**
   - 🖥️ **Dual native desktop as the default channel**: Gemini Desktop and Meta Muse Desktop collaborate natively, with the 8086 web bridge (`@网页gemini`) and the 47822 multi-employee pool (`@muse-ops`) as seamless fallbacks and specialist lanes;
   - 🔐 **Unified remote MCP gateway (`:47881`)**: clean-room OAuth 2.1 (PKCE S256) + one-time PIN, Secret Shield outbound redaction, Tailscale Funnel support;

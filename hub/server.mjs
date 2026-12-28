@@ -44,6 +44,8 @@ import {
   removeRoomWorktree,
 } from "./lib/worktree.mjs";
 import { createApprovalCenter } from "./lib/approval-center.mjs";
+import { createRearviewLedger } from "./lib/rearview.mjs";
+import { createBoardStore, buildBoardDispatchPrompt, SQUAD_PRESETS } from "./lib/boards.mjs";
 import {
   getDesktopBridgeStatus,
   ensureDesktopAppReady,
@@ -141,6 +143,15 @@ const approvalCenter = createApprovalCenter({
   filePath: process.env.AGENTHUB_APPROVALS_FILE || path.join(DATA_DIR, "approvals.json"),
 });
 
+// 自动记账 · 零隐私足迹倒后镜账本（只落闭集 waypoint / 分钟级 UTC 时间 / ✓?!/ 随机链 id，
+// 绝不含 prompt、路径或错误原文）+ 4 列自动化看板存储。
+const rearview = createRearviewLedger({
+  filePath: process.env.AGENTHUB_REARVIEW_FILE || path.join(DATA_DIR, "rearview.jsonl"),
+});
+const boardStore = createBoardStore({
+  filePath: process.env.AGENTHUB_BOARDS_FILE || path.join(DATA_DIR, "boards.json"),
+});
+
 const pluginService = new PluginService({
   repoRoot: REPO_ROOT,
   servicesRoot: path.join(REPO_ROOT, "services"),
@@ -212,6 +223,64 @@ function broadcastRoomList(action, room) {
     roomId: room.id,
     timestamp: new Date().toISOString(),
   });
+}
+
+// ── 看板广播 + 倒后镜零隐私记账辅助（只写闭集 waypoint，绝不写 prompt / 路径 / 错误原文） ──
+
+/** 广播看板变更（SSE `board_update`）。 */
+function broadcastBoardUpdate(action, boardId = null, card = null) {
+  eventHub.broadcastEvent("board_update", {
+    type: "board_update",
+    action,
+    boardId,
+    card,
+    timestamp: new Date().toISOString(),
+  });
+}
+
+/** 看板卡片 → 房间派单结算钩子，并推送更新后的卡片（如命中）。 */
+function recordBoardDispatchSettled(roomId, { ok = false, needsApproval = false, error = null } = {}) {
+  let updatedCard = null;
+  try {
+    updatedCard = boardStore.onRoomDispatchSettled(roomId, {
+      ok,
+      needsApproval,
+      error: error == null ? null : String(error).slice(0, 2000),
+    });
+  } catch (err) {
+    console.warn("[hub] board settle hook failed:", err?.message || err);
+  }
+  if (updatedCard) broadcastBoardUpdate("card_settled", null, updatedCard);
+}
+
+function recordBoardDispatchStarted(roomId) {
+  let updatedCard = null;
+  try {
+    updatedCard = boardStore.onRoomDispatchStarted(roomId);
+  } catch (err) {
+    console.warn("[hub] board start hook failed:", err?.message || err);
+  }
+  if (updatedCard) broadcastBoardUpdate("card_started", null, updatedCard);
+}
+
+/** 看板目标引擎 → 唯一 @mention 前缀（与 hub 路由表一致）。 */
+function boardEngineMentionPrefix(engine) {
+  switch (String(engine || "").trim().toLowerCase()) {
+    case "codex":
+      return "@codex";
+    case "claude":
+      return "@claude";
+    case "dsh":
+      return "@dsh";
+    case "gemini_web":
+      return "@哈基米";
+    case "agy":
+      return "@反重力";
+    case "muse-ops":
+      return "@小缪";
+    default:
+      return "";
+  }
 }
 
 function applyMirrorAgentState(engine, state, summary) {
@@ -906,6 +975,7 @@ function looksRunning(text, parsed) {
 async function checkMuseQuotaGuard(channelLabel = "小缪") {
   const quota = await readMuseQuota();
   if (!quota.reachable) {
+    rearview.recordQuick(["dispatch", "quota_guard"], "!");
     return {
       text:
         `Muse 配额守卫未运行（127.0.0.1:47822），已阻止本次 @小缪（${channelLabel}）派单以保护永不过期额度。` +
@@ -918,6 +988,7 @@ async function checkMuseQuotaGuard(channelLabel = "小缪") {
   }
   if (quota.data?.blocked !== false) {
     const reason = quota.data?.blockReason || "周额度已达 95% 熔断保护";
+    rearview.recordQuick(["dispatch", "quota_guard"], "!");
     const msg = `周额度已达 95% 熔断保护：${reason} 已阻止本次 @小缪（${channelLabel}）派单。`;
     try {
       approvalCenter.createApproval({
@@ -1193,6 +1264,22 @@ async function dispatchEngine(engine, prompt, cwd, trace = null, channel = null,
       : runMuseDesktop(prompt, cwd, trace, room);
   }
   return runCospanEngine(engine, prompt, cwd);
+}
+
+/** 开一条房间派单倒后镜链（只记闭集 waypoint，绝不落 prompt / cwd / 错误原文）。 */
+function openDispatchChainForRoom(roomId) {
+  return rearview.startChain("dispatch", { roomId: roomId || null });
+}
+
+/** 按引擎与「实际通道」映射闭集站点（cospan / desktop_bridge / inbox）。 */
+function dispatchChannelWaypoint(engine, channel) {
+  if (engine === "gemini_web") {
+    return channel === "web" ? "inbox" : "desktop_bridge";
+  }
+  if (engine === "muse-ops") {
+    return channel === "multi-employee" ? "cospan" : "desktop_bridge";
+  }
+  return "cospan";
 }
 
 // ── Live agent state transitions ────────────────────────────────────────────
@@ -1522,6 +1609,7 @@ router.post("/api/rooms", async ({ req, res }) => {
       baseBranch: body.baseBranch || null,
     });
     if (!wt?.ok || !wt.worktree) {
+      rearview.recordQuick(["worktree"], "!");
       sendJson(res, 400, {
         ok: false,
         code: wt?.code || "WORKTREE_CREATE_FAILED",
@@ -1537,8 +1625,10 @@ router.post("/api/rooms", async ({ req, res }) => {
         pinned: Boolean(body.pinned),
         worktree: wt.worktree,
       });
+      rearview.recordQuick(["worktree"], "✓", { roomId: room.id });
     } catch (err) {
       // 房间创建失败：立刻回滚刚建的 worktree 与分支，避免留下孤儿目录。
+      rearview.recordQuick(["worktree"], "!");
       try {
         await removeRoomWorktree(wt.worktree, { deleteBranch: true, force: true });
       } catch (cleanupErr) {
@@ -1786,6 +1876,7 @@ router.post("/api/rooms/:id/worktree/merge-archive", async ({ req, res, params }
   try {
     mergeRes = await mergeRoomWorktree(room.worktree, body || {});
   } catch (err) {
+    rearview.recordQuick(["worktree"], "!", { roomId: room.id });
     sendJson(res, 400, {
       ok: false,
       code: err?.code || "MERGE_FAILED",
@@ -1794,6 +1885,7 @@ router.post("/api/rooms/:id/worktree/merge-archive", async ({ req, res, params }
     return;
   }
   if (!mergeRes?.ok) {
+    rearview.recordQuick(["worktree"], "!", { roomId: room.id });
     sendJson(res, 400, {
       ok: false,
       code: mergeRes?.code || "MERGE_FAILED",
@@ -1840,6 +1932,7 @@ router.post("/api/rooms/:id/worktree/merge-archive", async ({ req, res, params }
     }
   }
   broadcastRoomList("updated", updated);
+  rearview.recordQuick(["worktree"], "✓", { roomId: room.id });
   sendJson(res, 200, { ok: true, room: updated, archived, result: mergeRes });
 });
 
@@ -1857,6 +1950,7 @@ router.post("/api/rooms/:id/worktree/cleanup", async ({ req, res, params }) => {
       force: Boolean(body?.force),
     });
   } catch (err) {
+    rearview.recordQuick(["worktree"], "!", { roomId: room.id });
     sendJson(res, 400, {
       ok: false,
       code: err?.code || "CLEANUP_FAILED",
@@ -1865,6 +1959,7 @@ router.post("/api/rooms/:id/worktree/cleanup", async ({ req, res, params }) => {
     return;
   }
   if (!cleanupRes?.ok) {
+    rearview.recordQuick(["worktree"], "!", { roomId: room.id });
     sendJson(res, 400, {
       ok: false,
       code: cleanupRes?.code || "CLEANUP_FAILED",
@@ -1877,6 +1972,7 @@ router.post("/api/rooms/:id/worktree/cleanup", async ({ req, res, params }) => {
     worktree: { ...room.worktree, status: "removed" },
   });
   broadcastRoomList("updated", updated);
+  rearview.recordQuick(["worktree"], "✓", { roomId: room.id });
   sendJson(res, 200, { ok: true, room: updated, result: cleanupRes });
 });
 
@@ -1898,6 +1994,9 @@ async function dispatchRoomMessage({
   if (targetEngine && !requestedTarget) {
     throw new HttpError(400, `未知 targetEngine: ${String(targetEngine)}`);
   }
+
+  // 派单链路：dispatch -> route（实际目标）-> <实际通道> -> finish(✓/?/!)，全程只写闭集 waypoint。
+  const dispatchChain = openDispatchChainForRoom(room.id);
 
   // ── Loop Guard (bidirectional anti-loop) ──────────────────────────────
   // Every dispatch carries { traceId, hopCount, visitedEngines }. A dispatch
@@ -1921,8 +2020,12 @@ async function dispatchRoomMessage({
   }
   const targets = targetEntries.map((entry) => entry.id);
 
+  // ── Rearview: route waypoint after resolving targets ────────────────────
+  rearview.addWaypoint(dispatchChain, "route");
+
   for (const target of targets) {
     if (!room.members.includes(target)) {
+      rearview.finishChain(dispatchChain, "!");
       throw new HttpError(400, `@${target} 不在房间成员中，请先把它加入房间`);
     }
   }
@@ -1932,7 +2035,10 @@ async function dispatchRoomMessage({
   let quotedMessage = null;
   if (replyToId) {
     quotedMessage = roomStore.findMessage(room.id, replyToId);
-    if (!quotedMessage) throw new HttpError(400, "replyToId 对应的消息不存在");
+    if (!quotedMessage) {
+      rearview.finishChain(dispatchChain, "!");
+      throw new HttpError(400, "replyToId 对应的消息不存在");
+    }
   }
 
   const normalizedSender =
@@ -1949,6 +2055,8 @@ async function dispatchRoomMessage({
       hopCount >= MAX_DISPATCH_HOPS
         ? `已达最大派单跳数（${MAX_DISPATCH_HOPS} 跳）`
         : `目标引擎 ${targets.filter((t) => visitedEngines.includes(t)).join(" / ")} 已在本次派单链路中访问过`;
+    rearview.recordQuick(["dispatch", "loop_guard"], "!", { roomId: room.id });
+    rearview.finishChain(dispatchChain, "!");
     const guardText =
       `[环路保护 · Loop Guard] 本次派单已被拦截（${guardReason}），` +
       "为避免引擎之间互相递归派单造成死循环，Hub 未递归执行。\n" +
@@ -2003,6 +2111,8 @@ async function dispatchRoomMessage({
   });
 
   if (targets.length === 0) {
+    // 没有任何 @ 目标：本次派单未路由到引擎，链以「?」（未知）收口，不伪装成功。
+    rearview.finishChain(dispatchChain, "?");
     const systemMessage = roomStore.appendMessages(room.id, [
       {
         role: "system",
@@ -2033,8 +2143,12 @@ async function dispatchRoomMessage({
     hopCount: Math.min(hopCount + 1, MAX_DISPATCH_HOPS),
     visitedEngines: [...new Set([...visitedEngines, ...targets])],
   };
+  // 看板状态机：房间派单开始 → 卡片 status=working（若有绑定看板卡片）。
+  recordBoardDispatchStarted(room.id);
   busyRoomCounts.set(room.id, (busyRoomCounts.get(room.id) || 0) + 1);
   broadcastBusyRooms();
+  let boardSettled = false;
+  let dispatchFinalStatus = "?"; // ? = unknown (default), ! = fail, ✓ = ok (only if all succeeded)
   try {
     const pendingMessages = targets.map((engine) => {
       const pending = roomStore.appendMessages(room.id, [
@@ -2061,6 +2175,8 @@ async function dispatchRoomMessage({
       pendingMessages.map((pendingMessage, index) => {
         const entry = targetEntries[index];
         const target = entry.id;
+        // 按实际通道记站点（cospan / desktop_bridge / inbox），只写闭集 waypoint。
+        rearview.addWaypoint(dispatchChain, dispatchChannelWaypoint(target, entry.channel));
         const basePrompt = buildTargetPrompt(content, quotedMessage, dispatchMode, target, room, {
           traceId,
           hopCount: nextTrace.hopCount,
@@ -2083,8 +2199,26 @@ async function dispatchRoomMessage({
       })
     );
 
+    // 看板状态机结算：成功 → 自动滑到 review / 待审批 → needsYou / 失败 → error。
+    const blocked = replies.some((reply) => reply?.status === "blocked");
+    const failed = replies.some((reply) => reply?.status === "error");
+    boardSettled = true;
+    recordBoardDispatchSettled(room.id, {
+      ok: !failed && !blocked,
+      needsApproval: false,
+      error: failed ? "派发失败" : null,
+    });
+    dispatchFinalStatus = failed || blocked ? "!" : "✓";
+
     return { userMessage, replies, traceId, hopCount: nextTrace.hopCount };
   } finally {
+    if (!boardSettled) {
+      // 异常中断（例如房间写消息失败）：如实记 !，不伪装成成功。
+      recordBoardDispatchSettled(room.id, { ok: false, error: "派发异常中断" });
+      dispatchFinalStatus = "!";
+    }
+    // Finish the dispatch chain with appropriate status based on outcome.
+    rearview.finishChain(dispatchChain, dispatchFinalStatus);
     const nextBusy = (busyRoomCounts.get(room.id) || 1) - 1;
     if (nextBusy <= 0) busyRoomCounts.delete(room.id);
     else busyRoomCounts.set(room.id, nextBusy);
@@ -2805,7 +2939,217 @@ function resolveRoomForMcp({ roomId, roomName, createRoom = false, cwd, from }) 
   return roomStore.require(created.id);
 }
 
-// ── 统一审批中心与自动化调度路由（v0.2 P2B） ────────────────────────────────
+// ── 倒后镜（零隐私足迹账本）+ 4 列自动化看板路由 ───────────────────────────────
+// 静态路径（/api/boards）先于参数化路径（/api/boards/:boardId/...）。
+
+router.get("/api/rearview", async ({ res, url }) => {
+  const rawLimit = url.searchParams.get("limit");
+  const limit = rawLimit === null ? 50 : Number(rawLimit) || 50;
+  const status = url.searchParams.get("status") || null;
+  sendJson(res, 200, {
+    ok: true,
+    stats: rearview.stats(),
+    entries: rearview.list({ limit, status }),
+  });
+});
+
+router.post("/api/rearview/freeze", async ({ res }) => {
+  sendJson(res, 200, { ok: true, ...rearview.freezeSnapshot() });
+});
+
+router.get("/api/boards", async ({ res }) => {
+  sendJson(res, 200, {
+    ok: true,
+    boards: boardStore.listBoards(),
+    squadPresets: SQUAD_PRESETS,
+  });
+});
+
+router.post("/api/boards", async ({ req, res }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let board;
+  try {
+    board = boardStore.createBoard(body || {});
+  } catch (err) {
+    sendJson(res, 400, { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastBoardUpdate("board_created", board.id, null);
+  sendJson(res, 201, { ok: true, board });
+});
+
+router.get("/api/boards/:boardId/cards", async ({ res, params }) => {
+  const board = boardStore.getBoard(params.boardId);
+  if (!board) {
+    sendJson(res, 404, { ok: false, error: "看板不存在" });
+    return;
+  }
+  sendJson(res, 200, { ok: true, cards: board.cards });
+});
+
+router.post("/api/boards/:boardId/cards", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let card;
+  try {
+    card = boardStore.createCard(params.boardId, body || {});
+  } catch (err) {
+    sendJson(res, Number(err?.statusCode) || 400, { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  broadcastBoardUpdate("card_created", params.boardId, card);
+  sendJson(res, 201, { ok: true, card });
+});
+
+router.patch("/api/boards/:boardId/cards/:cardId", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  let card;
+  try {
+    card = boardStore.updateCard(params.boardId, params.cardId, body || {});
+  } catch (err) {
+    sendJson(res, Number(err?.statusCode) || 400, { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  if (!card) {
+    sendJson(res, 404, { ok: false, error: "卡片不存在" });
+    return;
+  }
+  broadcastBoardUpdate("card_updated", params.boardId, card);
+  sendJson(res, 200, { ok: true, card });
+});
+
+router.delete("/api/boards/:boardId/cards/:cardId", async ({ res, params }) => {
+  let removed = false;
+  try {
+    removed = boardStore.deleteCard(params.boardId, params.cardId);
+  } catch (err) {
+    sendJson(res, Number(err?.statusCode) || 400, { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  if (!removed) {
+    sendJson(res, 404, { ok: false, error: "卡片不存在" });
+    return;
+  }
+  broadcastBoardUpdate("card_deleted", params.boardId, null);
+  sendJson(res, 200, { ok: true });
+});
+
+router.post("/api/boards/:boardId/cards/:cardId/move", async ({ req, res, params }) => {
+  const body = await readJsonBody(req).catch(() => ({}));
+  const targetColumn = String(body?.column ?? "").trim().toLowerCase();
+  let board;
+  let card;
+  try {
+    board = boardStore.getBoard(params.boardId);
+    card = boardStore.getCard(params.boardId, params.cardId);
+  } catch (err) {
+    sendJson(res, Number(err?.statusCode) || 400, { ok: false, error: err?.message || String(err) });
+    return;
+  }
+  if (!board || !card) {
+    sendJson(res, 404, { ok: false, error: "看板或卡片不存在" });
+    return;
+  }
+
+  // 目标列不是 doing，或卡片已绑定 roomId（防重）：普通移动，不重复建房/派单。
+  if (targetColumn !== "doing" || card.roomId) {
+    let moved;
+    try {
+      moved = boardStore.moveCard(params.boardId, params.cardId, targetColumn);
+    } catch (err) {
+      sendJson(res, Number(err?.statusCode) || 400, { ok: false, error: err?.message || String(err) });
+      return;
+    }
+    if (!moved) {
+      sendJson(res, 404, { ok: false, error: "卡片不存在" });
+      return;
+    }
+    broadcastBoardUpdate("card_moved", params.boardId, moved);
+    sendJson(res, 200, { ok: true, card: moved });
+    return;
+  }
+
+  // ── 「开始执行」状态机：原子建房（可选隔离 Worktree）+ 绑定 card.roomId + 自动派单 ──
+  const engine = String(card.engine || "").trim().toLowerCase();
+  const mentionPrefix = boardEngineMentionPrefix(engine);
+  if (!mentionPrefix) {
+    sendJson(res, 400, { ok: false, error: `卡片未设置有效目标引擎: ${String(card.engine || "")}` });
+    return;
+  }
+  const cwd = String(card.cwd || "").trim() || String(board.cwd || "").trim() || REPO_ROOT;
+  const roomName = `📋 ${String(card.title || "").trim() || "任务卡片"}`;
+
+  let room;
+  try {
+    if (card.useWorktree === true) {
+      const wt = await createRoomWorktree({
+        sourceCwd: cwd,
+        roomName,
+        branchName: null,
+        baseBranch: null,
+      });
+      if (!wt?.ok || !wt.worktree) {
+        const errMsg = wt?.error || "创建 worktree 失败";
+        rearview.recordQuick(["worktree"], "!");
+        const reverted = boardStore.moveCard(params.boardId, params.cardId, "todo", { error: errMsg });
+        broadcastBoardUpdate("card_moved", params.boardId, reverted);
+        sendJson(res, 400, { ok: false, code: wt?.code || "WORKTREE_CREATE_FAILED", error: errMsg, card: reverted });
+        return;
+      }
+      rearview.recordQuick(["worktree"], "✓");
+      try {
+        room = roomStore.create({ name: roomName, cwd: wt.worktree.worktreePath, worktree: wt.worktree });
+      } catch (err) {
+        try {
+          await removeRoomWorktree(wt.worktree, { deleteBranch: true, force: true });
+        } catch (cleanupErr) {
+          console.warn("[hub] board worktree rollback failed:", cleanupErr?.message || cleanupErr);
+        }
+        throw err;
+      }
+    } else {
+      room = roomStore.create({ name: roomName, cwd });
+    }
+  } catch (err) {
+    const errMsg = err?.message || String(err);
+    const reverted = boardStore.moveCard(params.boardId, params.cardId, "todo", { error: errMsg });
+    broadcastBoardUpdate("card_moved", params.boardId, reverted);
+    sendJson(res, 400, { ok: false, error: errMsg, card: reverted });
+    return;
+  }
+
+  const updatedCard = boardStore.moveCard(params.boardId, params.cardId, "doing", {
+    roomId: room.id,
+    worktreeBranch: room.worktree?.branch || null,
+    status: "working",
+    error: "",
+  });
+
+  eventHub.broadcastEvent("room_list", {
+    type: "room_list",
+    action: "created",
+    room,
+    roomId: room.id,
+    source: "board",
+    timestamp: new Date().toISOString(),
+  });
+  broadcastBoardUpdate("card_moved", params.boardId, updatedCard);
+  rearview.recordQuick(["board", "dispatch"], "✓", { roomId: room.id });
+
+  // 复用房间消息派发管线：异步执行，带 [Board context] 的首条消息。
+  const promptText = buildBoardDispatchPrompt(board, { ...card, ...updatedCard }, { mentionPrefix });
+  void dispatchRoomMessage({
+    room,
+    content: promptText,
+    targetEngine: engine,
+    sender: "board",
+  }).catch((err) => {
+    console.warn("[hub] board dispatch failed:", err?.message || err);
+  });
+
+  sendJson(res, 200, { ok: true, card: updatedCard, roomId: room.id });
+});
+
+
 // 静态路径（/api/approvals/snapshot、/api/approvals/inbox/:taskId/action、/api/automations）
 // 必须排在参数化 /api/approvals/:id/decide、/api/automations/:id 之前。
 
@@ -2922,6 +3266,7 @@ router.post("/api/approvals/:id/decide", async ({ req, res, params }) => {
     sendJson(res, approvalErrorStatus(err, 400), { ok: false, error: err?.message || String(err) });
     return;
   }
+  rearview.recordQuick(["approval"], "✓", { roomId: approval?.roomId || null });
   broadcastApprovals();
   sendJson(res, 200, { ok: true, approval });
 });
@@ -3392,6 +3737,12 @@ async function automationTick() {
   if (automationTickRunning) return;
   automationTickRunning = true;
   try {
+    // 顺手收口：把超过 staleMs 仍未 finishChain 的开放链如实落成 "?"。
+    try {
+      rearview.sweepStale();
+    } catch (sweepErr) {
+      console.warn("[hub] rearview sweepStale failed:", sweepErr?.message || sweepErr);
+    }
     const due = approvalCenter.getDueAutomations();
     for (const automation of due) {
       try {

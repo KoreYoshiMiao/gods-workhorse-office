@@ -31,6 +31,7 @@ jobs:
           node --check ui/room-queue.js
           node --check ui/worktree-panel.js
           node --check ui/approval-center.js
+          node --check ui/boards-panel.js
           node --check scripts/office-dispatch.mjs
 
       - name: PowerShell script syntax check
@@ -86,6 +87,7 @@ jobs:
           node --check ui/room-queue.js
           node --check ui/worktree-panel.js
           node --check ui/approval-center.js
+          node --check ui/boards-panel.js
           node --check scripts/office-dispatch.mjs
 
       - name: Python patch syntax check

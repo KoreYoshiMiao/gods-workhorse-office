@@ -925,3 +925,60 @@ test("remote gateway redacts secrets in office_* tool responses on both /mcp and
     await gw.stop();
   }
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. Authorization schemes + API key headers redaction
+// ─────────────────────────────────────────────────────────────────────────────
+test("redactGatewaySecrets redacts Authorization Token/Basic/ApiKey/Bearer and API key headers while preserving placeholders", () => {
+  // Runtime-assembled dummy secrets (never real credentials).
+  const tok = ["tok", "_9f8e7d6c5b4a3210"].join("");
+  const basic = ["dXNlcjpw", "YXNzd29yZA=="].join("");
+  const bearer10 = ["abc", "def1234"].join(""); // 10 opaque chars
+  const apiKey = ["key", "_12345678"].join("");
+  const authTok = ["auth", "_abcdefgh"].join("");
+
+  const input = [
+    `Authorization: Token ${tok}`,
+    `Authorization: Basic ${basic}`,
+    `Authorization: Bearer ${bearer10}`,
+    `Authorization: ApiKey ${apiKey}`,
+    `X-API-Key: ${apiKey}`,
+    `X-Auth-Token: ${authTok}`,
+    `Api-Key: ${apiKey}`,
+    // Must NOT be redacted (placeholders / code refs / short token):
+    "Authorization: Bearer YOUR_TOKEN",
+    "Authorization: Bearer process.env.TOKEN",
+    "Authorization: Bearer <token>",
+    "X-API-Key: process.env.API_KEY",
+    "X-API-Key: YOUR_API_KEY",
+    "Api-Key: REPLACE_ME",
+    "Authorization: Token short",
+  ].join("\n");
+
+  const redacted = redactGatewaySecrets(input);
+
+  // Secrets are gone.
+  assert.ok(!redacted.includes(tok));
+  assert.ok(!redacted.includes(basic));
+  assert.ok(!redacted.includes(bearer10));
+  assert.ok(!redacted.includes(apiKey));
+  assert.ok(!redacted.includes(authTok));
+
+  // Redaction markers are present.
+  assert.match(redacted, /Authorization: Token \[REDACTED:BEARER_TOKEN\]/);
+  assert.match(redacted, /Authorization: Basic \[REDACTED:BEARER_TOKEN\]/);
+  assert.match(redacted, /Authorization: Bearer \[REDACTED:BEARER_TOKEN\]/);
+  assert.match(redacted, /Authorization: ApiKey \[REDACTED:BEARER_TOKEN\]/);
+  assert.match(redacted, /X-API-Key: \[REDACTED:API_KEY\]/);
+  assert.match(redacted, /X-Auth-Token: \[REDACTED:API_KEY\]/);
+  assert.match(redacted, /Api-Key: \[REDACTED:API_KEY\]/);
+
+  // Placeholders and short values are preserved verbatim.
+  assert.ok(redacted.includes("Authorization: Bearer YOUR_TOKEN"));
+  assert.ok(redacted.includes("Authorization: Bearer process.env.TOKEN"));
+  assert.ok(redacted.includes("Authorization: Bearer <token>"));
+  assert.ok(redacted.includes("X-API-Key: process.env.API_KEY"));
+  assert.ok(redacted.includes("X-API-Key: YOUR_API_KEY"));
+  assert.ok(redacted.includes("Api-Key: REPLACE_ME"));
+  assert.ok(redacted.includes("Authorization: Token short"));
+});
