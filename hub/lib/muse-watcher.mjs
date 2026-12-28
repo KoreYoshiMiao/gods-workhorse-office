@@ -37,6 +37,7 @@ const DEFAULT_INTERVAL_MS = 5_000;
 const DEFAULT_ROOM_NAME = "📡 Muse 雷达与任务";
 const MAX_TEXT_PREVIEW = 220;
 const MAX_CONTENT_CHARS = 8_000;
+const MAX_BLOB_BYTES = 65_536;
 
 const TASK_COLUMNS = [
   "seq",
@@ -163,6 +164,7 @@ function loadDatabaseSync() {
 export class MuseWatcher {
   constructor({
     dbPath,
+    employeesDir,
     stateFile,
     roomStore = null,
     eventBus = null,
@@ -176,6 +178,9 @@ export class MuseWatcher {
   } = {}) {
     const envPath = asString(process.env.MUSE_DB_PATH);
     this.dbPath = path.resolve(String(dbPath || envPath || defaultDbPath()));
+    this.employeesDir = path.resolve(
+      String(employeesDir || path.resolve(path.dirname(this.dbPath), "..", "employees"))
+    );
     this.stateFile = path.resolve(
       String(stateFile || path.join(fallbackCwd || process.cwd(), "data", "muse-watcher-state.json"))
     );
@@ -554,19 +559,52 @@ export class MuseWatcher {
     return truncateText(lines.join("\n"));
   }
 
+  _readFileBlob(file) {
+    const employeeId = asString(file?.employee_id);
+    const sha = asString(file?.sha256);
+    if (
+      !employeeId ||
+      employeeId === "." ||
+      employeeId === ".." ||
+      !/^[A-Za-z0-9._-]+$/.test(employeeId) ||
+      !/^[0-9a-f]{32,128}$/i.test(sha)
+    ) {
+      return "";
+    }
+    const candidates = [
+      path.join(this.employeesDir, employeeId, "blobs", sha),
+      path.join(this.employeesDir, employeeId, "blobs", sha.slice(0, 2), sha),
+    ];
+    for (const candidate of candidates) {
+      let fd = null;
+      try {
+        fd = fs.openSync(candidate, "r");
+        const buf = Buffer.alloc(MAX_BLOB_BYTES);
+        const bytesRead = fs.readSync(fd, buf, 0, MAX_BLOB_BYTES, 0);
+        const slice = buf.subarray(0, bytesRead);
+        if (slice.includes(0)) return "";
+        return slice.toString("utf8").trim();
+      } catch {
+        // try next candidate
+      } finally {
+        if (fd !== null) {
+          try {
+            fs.closeSync(fd);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+    return "";
+  }
+
   _buildFileTrigger(file) {
-    return [
-      `${MIRROR_MARKER} MuseStudio 文件更新`,
-      "",
-      `- 文件：\`${file.path}\``,
-      `- sha256：\`${file.sha256}\``,
-      `- 大小：${Number(file.size) || 0} 字节`,
-      `- 修改时间：${formatTime(Number(file.mtime)) || "未知"}`,
-    ].join("\n");
+    return `${MIRROR_MARKER} 📡 文件更新：\`${file.path}\`（${Number(file.size) || 0} 字节）`;
   }
 
   _buildFileContent(file) {
-    return [
+    const meta = [
       `**📡 ${MIRROR_MARKER} Muse 镜像 · 文件更新**`,
       "",
       `- 文件：\`${file.path}\``,
@@ -574,6 +612,9 @@ export class MuseWatcher {
       `- 大小：${Number(file.size) || 0} 字节`,
       `- 修改时间：${formatTime(Number(file.mtime)) || "未知"}`,
     ].join("\n");
+    const body = this._readFileBlob(file);
+    if (!body) return meta;
+    return truncateText(`${meta}\n\n---\n\n${body}`, MAX_CONTENT_CHARS);
   }
 
   // ----------------------------------------------------------------------- room

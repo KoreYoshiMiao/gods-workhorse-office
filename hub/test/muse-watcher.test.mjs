@@ -373,3 +373,100 @@ test("missing database is a silent no-op", async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("mirrors real Markdown blob body and emits a concise single-line file trigger", async () => {
+  const root = makeTempDir("agenthub-muse-test-");
+  const dbPath = path.join(root, "data", "muse.sqlite");
+  const db = createMuseDb(dbPath);
+  try {
+    const roomStore = makeRoomStore(root);
+    const eventBus = makeEventBus();
+    const stateFile = path.join(root, "muse-watcher-state.json");
+    const watcher = new MuseWatcher({ dbPath, stateFile, roomStore, eventBus, fallbackCwd: root });
+    await watcher.scanOnce(); // baseline
+
+    const sha = "a1b2c3d4".repeat(8);
+    const markdown = "# 热点雷达日报\n\n- 要点 1：AgentHub Mesh 正文直出\n- 要点 2：消除左右重复复读";
+    const blobPath = path.join(root, "employees", "em_1", "blobs", sha);
+    fs.mkdirSync(path.dirname(blobPath), { recursive: true });
+    fs.writeFileSync(blobPath, markdown, "utf8");
+
+    const relPath = "workspace/hotspot-radar/daily-brief/2026-12-28.md";
+    const size = Buffer.byteLength(markdown, "utf8");
+    upsertFile(db, { filePath: relPath, sha256: sha, size });
+
+    const stats = await watcher.scanOnce();
+    assert.equal(stats.mirroredFiles, 1);
+    assert.equal(stats.scanErrors, 0);
+
+    const { messages } = mirrorMessages(roomStore, "📡 Muse 雷达与任务");
+    const bubbles = fileBubbles(messages);
+    assert.equal(bubbles.length, 1);
+    assert.ok(bubbles[0].content.includes("Muse 镜像 · 文件更新"));
+    assert.ok(bubbles[0].content.includes(sha));
+    assert.ok(bubbles[0].content.includes("# 热点雷达日报"));
+    assert.ok(bubbles[0].content.includes("AgentHub Mesh 正文直出"));
+
+    const trigger = messages.find((m) => m.id === bubbles[0].replyToId);
+    assert.ok(trigger, "trigger bubble should exist");
+    assert.equal(trigger.content.includes("\n"), false, "trigger bubble must be a single line");
+    assert.ok(trigger.content.includes(MIRROR_MARKER));
+    assert.ok(trigger.content.includes(relPath));
+    assert.ok(trigger.content.includes(`${size} 字节`));
+    assert.equal(trigger.content.includes(sha), false, "trigger must not repeat sha256 metadata");
+    assert.equal(trigger.content.includes("修改时间"), false, "trigger must not repeat mtime metadata");
+  } finally {
+    db.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("fails closed to metadata-only bubble on path traversal employee_id or missing blob", async () => {
+  const root = makeTempDir("agenthub-muse-test-");
+  const dbPath = path.join(root, "data", "muse.sqlite");
+  const db = createMuseDb(dbPath);
+  try {
+    const roomStore = makeRoomStore(root);
+    const eventBus = makeEventBus();
+    const stateFile = path.join(root, "muse-watcher-state.json");
+    const watcher = new MuseWatcher({ dbPath, stateFile, roomStore, eventBus, fallbackCwd: root });
+    await watcher.scanOnce(); // baseline
+
+    const evilSha = "e".repeat(64);
+    const decoyPath = path.join(root, "evil", "blobs", evilSha);
+    fs.mkdirSync(path.dirname(decoyPath), { recursive: true });
+    fs.writeFileSync(decoyPath, "TOP_SECRET_SHOULD_NOT_LEAK", "utf8");
+
+    const missingSha = "f".repeat(64);
+    upsertFile(db, {
+      employeeId: "../evil",
+      filePath: "memory/2026-12-28.md",
+      sha256: evilSha,
+      size: 42,
+    });
+    upsertFile(db, {
+      employeeId: "em_1",
+      filePath: "workspace/hotspot-radar/daily-brief/2026-12-28.md",
+      sha256: missingSha,
+      size: 84,
+    });
+
+    const stats = await watcher.scanOnce();
+    assert.equal(stats.mirroredFiles, 2);
+    assert.equal(stats.scanErrors, 0);
+
+    const { messages } = mirrorMessages(roomStore, "📡 Muse 雷达与任务");
+    const bubbles = fileBubbles(messages);
+    assert.equal(bubbles.length, 2);
+    for (const bubble of bubbles) {
+      assert.ok(bubble.content.includes("Muse 镜像 · 文件更新"));
+      assert.equal(bubble.content.includes("TOP_SECRET_SHOULD_NOT_LEAK"), false);
+      assert.equal(bubble.content.includes("\n\n---\n\n"), false);
+    }
+    assert.ok(bubbles.some((b) => b.content.includes(evilSha)));
+    assert.ok(bubbles.some((b) => b.content.includes(missingSha)));
+  } finally {
+    db.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
