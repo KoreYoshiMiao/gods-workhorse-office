@@ -328,6 +328,7 @@ export async function ensureDesktopAppReady({
       st &&
         st.ok !== false &&
         st.running === true &&
+        st.hidden !== true &&
         (t === "gemini"
           ? !requireUia || (st.uiaActive === true && st.inputFound === true)
           : st.inputFound !== false)
@@ -384,6 +385,7 @@ export async function ensureDesktopAppReady({
   const museOffline = t === "muse" && checkMuseOffline();
   const needsWake = Boolean(
     statusRes.minimized ||
+      statusRes.hidden ||
       (t === "gemini" && !statusRes.uiaActive) ||
       (t === "muse" && (statusRes.inputFound === false || museOffline))
   );

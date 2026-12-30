@@ -66,6 +66,8 @@ if (-not ('NativeUiaWin32' -as [type])) {
     $win32Src += "    [DllImport(`"user32.dll`")]`n"
     $win32Src += "    public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);`n"
     $win32Src += "    [DllImport(`"user32.dll`")]`n"
+    $win32Src += "    public static extern bool ShowWindowAsync(IntPtr hWnd, int nCmdShow);`n"
+    $win32Src += "    [DllImport(`"user32.dll`")]`n"
     $win32Src += "    public static extern bool SetCursorPos(int X, int Y);`n"
     $win32Src += "    [DllImport(`"user32.dll`")]`n"
     $win32Src += "    public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);`n"
@@ -114,7 +116,7 @@ if (-not ('NativeUiaWin32' -as [type])) {
     $win32Src += "    }`n"
     $win32Src += "}`n"
     $win32CacheDir = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'agenthub-mesh' } else { Join-Path ([System.IO.Path]::GetTempPath()) 'agenthub-mesh' }
-    $win32Dll = Join-Path $win32CacheDir 'NativeUiaWin32.v3.dll'
+    $win32Dll = Join-Path $win32CacheDir 'NativeUiaWin32.v4.dll'
     if (Test-Path $win32Dll) {
         try { Add-Type -Path $win32Dll -ErrorAction Stop } catch { }
     }
@@ -213,6 +215,10 @@ function Test-WindowMinimized([long]$hwnd) {
     try { return [int]($hwnd -ne 0 -and [NativeUiaWin32]::IsIconic([IntPtr]$hwnd)) } catch { return 0 }
 }
 
+function Test-WindowHidden([long]$hwnd) {
+    try { return ($hwnd -ne 0 -and (-not [NativeUiaWin32]::IsWindowVisible([IntPtr]$hwnd))) } catch { return $false }
+}
+
 function Get-DownmostVisibleEdit($parent, [string]$strictRegex, [string]$looseRegex) {
     # 先按 strictRegex 找 Edit；没有则按 looseRegex（通常 .*）取最靠下的可见 Edit
     $edits = Find-ElementsByRegex $parent 'Edit' $strictRegex
@@ -282,6 +288,16 @@ function Get-ValueReadback($el) {
     return ''
 }
 
+function Test-PromptReadbackMatched([string]$readback, [string]$prompt) {
+    if ([string]::IsNullOrWhiteSpace($readback) -or [string]::IsNullOrWhiteSpace($prompt)) { return $false }
+    $trimmedPrompt = $prompt.Trim()
+    if ($trimmedPrompt -match 'taskId=([A-Za-z0-9_-]+)') {
+        return $readback.Contains($Matches[0])
+    }
+    $probeLen = [Math]::Min(12, $trimmedPrompt.Length)
+    return $readback.Contains($trimmedPrompt.Substring(0, $probeLen))
+}
+
 function Send-PasteV {
     try {
         [System.Windows.Forms.SendKeys]::SendWait('^v')
@@ -331,15 +347,26 @@ function Invoke-GeminiTaskMode($root, [string]$mode) {
             $st = [string]$tp.Current.ToggleState
             if ($st -notin @('On', 'Indeterminate')) {
                 $tp.Toggle()
-                for ($w = 0; $w -lt 8; $w++) {
+                for ($w = 0; $w -lt 10; $w++) {
                     Sleep-Safe 200
-                    $st2 = [string]$tp.Current.ToggleState
+                    $st2 = ''
+                    try { $st2 = [string]$tp.Current.ToggleState } catch { $st2 = '' }
                     if ($st2 -in @('On', 'Indeterminate')) { return $true }
+                    # Re-query fresh button in case Chromium replaced the DOM node on toggle.
+                    if ($w -ge 2) {
+                        $p2 = Resolve-GeminiWindow
+                        $r2 = if ($null -ne $p2) { Get-UiaRootForHwnd ([long]$p2.MainWindowHandle) } else { $root }
+                        $freshBtn = Find-ActionButton $r2 $targetRegex '更多选项|more'
+                        if ($null -ne $freshBtn) {
+                            $tp2 = Try-GetPattern $freshBtn ([System.Windows.Automation.TogglePattern]::Pattern)
+                            if ($null -ne $tp2 -and ([string]$tp2.Current.ToggleState -in @('On', 'Indeterminate'))) { return $true }
+                        }
+                    }
                 }
             } else {
                 return $true
             }
-            return ([string]$tp.Current.ToggleState -in @('On', 'Indeterminate'))
+            try { return ([string]$tp.Current.ToggleState -in @('On', 'Indeterminate')) } catch { return $false }
         }
         $ip = Try-GetPattern $btn ([System.Windows.Automation.InvokePattern]::Pattern)
         if ($null -ne $ip) {
@@ -414,16 +441,16 @@ function Invoke-GeminiNewChat($root) {
     if ($null -eq $ip) { return $false }
     try {
         $ip.Invoke()
-        for ($i = 0; $i -lt 10; $i++) {
-            Sleep-Safe 500
+        for ($i = 0; $i -lt 16; $i++) {
+            Sleep-Safe 400
             $st = Get-GeminiState
             if ($st.inputFound) {
                 $modeBtn = Find-ActionButton $st.root '^(?:任务|Task|对话|Chat)$' '更多选项|more'
                 if ($null -ne $modeBtn) { return $true }
-                if ($i -ge 5) { return $true }
             }
         }
-        return $false
+        $stFinal = Get-GeminiState
+        return [bool]$stFinal.inputFound
     } catch {
         Get-StderrSafe ("new chat failed: " + $_.Exception.Message)
         return $false
@@ -666,7 +693,8 @@ function Focus-TargetWindowSafely([long]$targetHwnd, [int]$retries = 3, [string]
     if (-not [NativeUiaWin32]::IsWindow($ptr)) { return $false }
     for ($i = 0; $i -lt $retries; $i++) {
         try {
-            if ([NativeUiaWin32]::IsIconic($ptr)) { [void][NativeUiaWin32]::ShowWindow($ptr, 9) }
+            if ([NativeUiaWin32]::IsIconic($ptr)) { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 9) }
+            if (-not [NativeUiaWin32]::IsWindowVisible($ptr)) { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 5) }
             Invoke-ForceForeground $ptr
         } catch { }
         Sleep-Safe 100
@@ -719,7 +747,7 @@ function Invoke-MuseInjection {
         $readback = Get-ValueReadback $state.input
     }
     $usedPaste = $false
-    if (-not $setOk -or [string]::IsNullOrEmpty($readback) -or $readback.Trim().Length -lt 1) {
+    if (-not $setOk -or (-not (Test-PromptReadbackMatched $readback $prompt))) {
         $usedPaste = $true
         $prevFg = [IntPtr]::Zero
         $prevClip = $null
@@ -802,11 +830,12 @@ function Invoke-MuseInjection {
 # ---------- Gemini ----------
 function Get-GeminiState {
     $proc = Resolve-GeminiWindow
-    $state = @{ found = $false; hwnd = 0; minimized = $false; root = $null; input = $null; inputFound = $false; generating = $false }
+    $state = @{ found = $false; hwnd = 0; minimized = $false; hidden = $false; root = $null; input = $null; inputFound = $false; generating = $false }
     if ($null -eq $proc) { return $state }
     $state.found = $true
     $state.hwnd = [long]$proc.MainWindowHandle
     $state.minimized = Test-WindowMinimized $state.hwnd
+    $state.hidden = Test-WindowHidden $state.hwnd
     $root = Get-UiaRootForHwnd $state.hwnd
     $state.root = $root
     $edits = Find-ElementsByRegex $root 'Edit' $GeminiEditRegex
@@ -832,18 +861,20 @@ function Get-GeminiState {
 function Get-GeminiStatus {
     $state = Get-GeminiState
     if (-not $state.found) {
-        return @{ ok = $true; target = 'gemini'; running = $false; hwnd = 0; minimized = $false; uiaActive = $false; mode = 'unavailable'; generating = $false; inputFound = $false }
+        return @{ ok = $true; target = 'gemini'; running = $false; hwnd = 0; minimized = $false; hidden = $false; uiaActive = $false; mode = 'unavailable'; generating = $false; inputFound = $false }
     }
-    if ($state.inputFound) {
+    $isHidden = [bool]$state.hidden
+    $isMinimized = [bool]($state.minimized -or $isHidden)
+    if ($state.inputFound -and (-not $isHidden)) {
         return @{
             ok = $true; target = 'gemini'; running = $true; hwnd = [long]$state.hwnd;
-            minimized = [bool]$state.minimized; uiaActive = $true; mode = 'uia';
+            minimized = $isMinimized; hidden = $false; uiaActive = $true; mode = 'uia';
             generating = [bool]$state.generating; inputFound = $true
         }
     }
     return @{
         ok = $true; target = 'gemini'; running = $true; hwnd = [long]$state.hwnd;
-        minimized = [bool]$state.minimized; uiaActive = $false; mode = 'fallback-paste';
+        minimized = $isMinimized; hidden = $isHidden; uiaActive = $false; mode = 'fallback-paste';
         generating = [bool]$state.generating; inputFound = $false
     }
 }
@@ -851,23 +882,29 @@ function Get-GeminiStatus {
 function Invoke-GeminiInjection {
     $state = Get-GeminiState
     if (-not $state.found) { return @{ ok = $false; target = 'gemini'; mode = 'unavailable'; injected = $false; error = 'gemini window not found' } }
-    if ($state.minimized) {
+    if ($state.minimized -or $state.hidden) {
         try {
-            [void][NativeUiaWin32]::ShowWindow([IntPtr]$state.hwnd, 9) # SW_RESTORE
-            [void][NativeUiaWin32]::ShowWindow([IntPtr]$state.hwnd, 5) # SW_SHOW
+            if ($state.minimized) { [void][NativeUiaWin32]::ShowWindowAsync([IntPtr]$state.hwnd, 9) } # SW_RESTORE
+            [void][NativeUiaWin32]::ShowWindowAsync([IntPtr]$state.hwnd, 5) # SW_SHOW
+            [void][NativeUiaWin32]::BringWindowToTop([IntPtr]$state.hwnd)
         } catch { }
-        Sleep-Safe 350
-        $state = Get-GeminiState
-        if (-not $state.found) { return @{ ok = $false; target = 'gemini'; mode = 'unavailable'; injected = $false; error = 'gemini window lost after restore' } }
+        for ($r = 0; $r -lt 10; $r++) {
+            Sleep-Safe 300
+            $state = Get-GeminiState
+            if (-not $state.found) { return @{ ok = $false; target = 'gemini'; mode = 'unavailable'; injected = $false; error = 'gemini window lost after restore' } }
+            if ((-not $state.hidden) -and (-not $state.minimized) -and $state.inputFound) { break }
+        }
     }
     $prompt = Read-PromptText $PromptFile
     if ($null -eq $prompt) { return @{ ok = $false; target = 'gemini'; mode = 'uia'; injected = $false; error = ('PromptFile missing: ' + $PromptFile) } }
 
     if ($state.inputFound) {
         # 纯 UIA 前置操作：新建对话 -> 任务模式 -> 模式选择器（按需，失败安全跳过）。
+        $didNewChat = $false
         if ($NewChat) {
             $newOk = Invoke-GeminiNewChat $state.root
             if ($newOk) {
+                $didNewChat = $true
                 $state.root = Get-UiaRootForHwnd $state.hwnd
                 # 新对话后重新取输入框引用，避免再次整树 Get-GeminiState 扫描
                 $edits = Find-ElementsByRegex $state.root 'Edit' $GeminiEditRegex
@@ -877,10 +914,17 @@ function Invoke-GeminiInjection {
         $effectiveTaskMode = if ([string]::IsNullOrWhiteSpace($TaskMode)) { 'task' } else { ([string]$TaskMode).ToLowerInvariant() }
         $taskModeOk = Invoke-GeminiTaskMode $state.root $effectiveTaskMode
         if (-not $taskModeOk -and $effectiveTaskMode -eq 'task') {
-            # 若当前仍在旧对话中未出现「任务」切换按钮，补点一次「发起新对话」再重试激活任务模式。
-            [void](Invoke-GeminiNewChat $state.root)
-            $state.root = Get-UiaRootForHwnd $state.hwnd
-            $taskModeOk = Invoke-GeminiTaskMode $state.root 'task'
+            # 若未点过新对话（仍在旧对话里），补点一次「发起新对话」；若刚点过则先多等 2 秒避免打断水合，仍无按钮再补点一次。
+            if ($didNewChat) {
+                Sleep-Safe 2000
+                $state.root = Get-UiaRootForHwnd $state.hwnd
+                $taskModeOk = Invoke-GeminiTaskMode $state.root 'task'
+            }
+            if (-not $taskModeOk) {
+                [void](Invoke-GeminiNewChat $state.root)
+                $state.root = Get-UiaRootForHwnd $state.hwnd
+                $taskModeOk = Invoke-GeminiTaskMode $state.root 'task'
+            }
         }
         if (-not $taskModeOk -and $effectiveTaskMode -eq 'task') {
             return @{ ok = $false; target = 'gemini'; mode = 'uia'; injected = $false; error = 'failed to activate Gemini task mode (任务按钮未就绪或切换未生效)' }
@@ -900,7 +944,7 @@ function Invoke-GeminiInjection {
             Sleep-Safe 250
             $verifyText = Get-ValueReadback $state.input
         }
-        if (-not $setOk -or [string]::IsNullOrEmpty($verifyText) -or $verifyText.Trim().Length -lt 1) {
+        if (-not $setOk -or (-not (Test-PromptReadbackMatched $verifyText $prompt))) {
             # 安全粘贴兜底（Gemini 富文本输入框或最小化恢复后 SetValue 无效时自动走 uia-paste）
             $prevFg = [IntPtr]::Zero
             $prevClip = $null
@@ -957,6 +1001,35 @@ function Invoke-GeminiInjection {
         if ($null -ne $sendBtn) {
             $invoked = Invoke-Pattern $sendBtn
             if (-not $invoked) { return @{ ok = $false; target = 'gemini'; mode = 'uia'; injected = $false; error = 'InvokePattern.Invoke failed' } }
+            # Verify prompt actually submitted (either generating started or input box cleared).
+            Sleep-Safe 450
+            $postRoot = Get-UiaRootForHwnd $state.hwnd
+            $postGen = Test-Generating $postRoot $GeminiStopRegex
+            $postEdits = Find-ElementsByRegex $postRoot 'Edit' $GeminiEditRegex
+            $postVal = if ($postEdits.Count -gt 0) { Get-ValueReadback $postEdits[0] } else { '' }
+            if ((-not $postGen) -and (Test-PromptReadbackMatched $postVal $prompt)) {
+                $prevFgRetry = [IntPtr]::Zero
+                try { $prevFgRetry = [NativeUiaWin32]::GetForegroundWindow() } catch { }
+                try {
+                    if (Focus-TargetWindowSafely ([long]$state.hwnd) 2 'gemini') {
+                        $retryBtn = Find-ActionButton $postRoot $GeminiSendRegex $VoiceExcludeRegex
+                        if ($null -ne $retryBtn) { [void](Focus-InputViaClick $retryBtn) }
+                        else { [void](Send-EnterKey) }
+                        Sleep-Safe 450
+                    }
+                } finally {
+                    try {
+                        if ($prevFgRetry -ne [IntPtr]::Zero -and [NativeUiaWin32]::IsWindow($prevFgRetry)) { Restore-WindowFocusSafely $prevFgRetry }
+                    } catch { }
+                }
+                $postRoot2 = Get-UiaRootForHwnd $state.hwnd
+                $postGen2 = Test-Generating $postRoot2 $GeminiStopRegex
+                $postEdits2 = Find-ElementsByRegex $postRoot2 'Edit' $GeminiEditRegex
+                $postVal2 = if ($postEdits2.Count -gt 0) { Get-ValueReadback $postEdits2[0] } else { '' }
+                if ((-not $postGen2) -and (Test-PromptReadbackMatched $postVal2 $prompt)) {
+                    return @{ ok = $false; target = 'gemini'; mode = 'uia'; injected = $false; error = 'gemini send did not submit prompt' }
+                }
+            }
         } else {
             $prevFg = [IntPtr]::Zero
             try { $prevFg = [NativeUiaWin32]::GetForegroundWindow() } catch { }
@@ -979,8 +1052,8 @@ function Invoke-GeminiInjection {
     }
 
     # 兜底模式：fallback-paste（UIA 休眠）
-    if ($state.minimized) {
-        return @{ ok = $false; target = 'gemini'; mode = 'fallback-paste'; injected = $false; error = 'gemini window is minimized' }
+    if ($state.minimized -or $state.hidden) {
+        return @{ ok = $false; target = 'gemini'; mode = 'fallback-paste'; injected = $false; error = 'gemini window is minimized or hidden' }
     }
     $prevFg = [IntPtr]::Zero
     $prevClip = $null
@@ -1189,8 +1262,8 @@ function Invoke-WakeWindow([string]$targetName) {
                 return @{ ok = $false; target = 'muse'; woke = $false; hwnd = 0; inputFound = $false; error = 'window not found' }
             }
             $ptr = [IntPtr]$hwnd
-            try { [void][NativeUiaWin32]::ShowWindow($ptr, 9) } catch { } # SW_RESTORE
-            try { [void][NativeUiaWin32]::ShowWindow($ptr, 5) } catch { } # SW_SHOW
+            try { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 9) } catch { } # SW_RESTORE
+            try { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 5) } catch { } # SW_SHOW
             try { [void][NativeUiaWin32]::BringWindowToTop($ptr) } catch { }
             Invoke-ForceForeground $ptr
             if (-not (Test-ForegroundBelongsToTarget $hwnd 'muse')) {
@@ -1221,10 +1294,10 @@ function Invoke-WakeWindow([string]$targetName) {
         try {
             $ptr = [IntPtr]$hwnd
             if ([NativeUiaWin32]::IsIconic($ptr)) {
-                [void][NativeUiaWin32]::ShowWindow($ptr, 9) # SW_RESTORE
+                [void][NativeUiaWin32]::ShowWindowAsync($ptr, 9) # SW_RESTORE
                 Sleep-Safe 150
             }
-            try { [void][NativeUiaWin32]::ShowWindow($ptr, 5) } catch { } # SW_SHOW
+            try { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 5) } catch { } # SW_SHOW
             try { [void][NativeUiaWin32]::BringWindowToTop($ptr) } catch { }
             Invoke-ForceForeground $ptr
             if (-not (Test-ForegroundBelongsToTarget $hwnd 'gemini')) {
@@ -1261,7 +1334,7 @@ function Invoke-WakeWindow([string]$targetName) {
     try {
         $ptr = [IntPtr]$hwnd
         if ([NativeUiaWin32]::IsIconic($ptr)) {
-            [void][NativeUiaWin32]::ShowWindow($ptr, 9) # SW_RESTORE
+            [void][NativeUiaWin32]::ShowWindowAsync($ptr, 9) # SW_RESTORE
             Sleep-Safe 150
         }
         Invoke-ForceForeground $ptr

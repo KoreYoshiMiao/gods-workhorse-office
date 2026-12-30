@@ -1064,3 +1064,32 @@ test("ensureDesktopAppReady wakes newly launched gemini after consecutive runnin
     "status:gemini",
   ]);
 });
+
+test("ensureDesktopAppReady wakes hidden gemini window even when cached uiaActive is true", async () => {
+  const calls = [];
+  let hidden = true;
+  const driverRunner = async (action, target) => {
+    calls.push(`${action}:${target}`);
+    if (action === "status") {
+      return runningStatus(target, { hidden, minimized: false, uiaActive: true, inputFound: true });
+    }
+    if (action === "wake") {
+      hidden = false;
+      return { ok: true, target, woke: true, hwnd: 1234 };
+    }
+    throw new Error("unexpected action " + action);
+  };
+
+  const res = await ensureDesktopAppReady({
+    target: "gemini",
+    autoLaunch: false,
+    launchWaitMs: 1000,
+    pollIntervalMs: 10,
+    driverRunner,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.woke, true);
+  assert.equal(res.status.hidden, false);
+  assert.deepEqual(calls, ["status:gemini", "wake:gemini", "status:gemini"]);
+});

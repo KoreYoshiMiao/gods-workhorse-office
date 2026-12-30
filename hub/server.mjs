@@ -1112,6 +1112,7 @@ function desktopFailureReason(res) {
   if (res.running === false) parts.push("桌面应用未运行");
   if (res.timedOut) parts.push("等待回执超时");
   if (res.error) parts.push(String(res.error).slice(0, 200));
+  if (!res.error && res.status === "error" && res.summary) parts.push(String(res.summary).slice(0, 300));
   if (parts.length === 0) parts.push(String(res.status || "未知错误"));
   return [...new Set(parts)].join("；");
 }
