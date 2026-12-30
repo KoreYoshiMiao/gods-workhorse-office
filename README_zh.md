@@ -104,14 +104,14 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 3. **统一远程 MCP 网关（`:47881`）+ 洁净室 OAuth 2.1**  
    新增本机统一远程 MCP 网关，对外提供 Streamable HTTP MCP 入口，并自带**洁净室 OAuth 2.1 授权码 + PKCE S256** 与**一次性 PIN** 门禁（PIN 仅本机回环可获取，失败 5 次锁定 5 分钟）；**Secret Shield** 出站密钥脱敏会把 `office_*` 工具结果里的密钥、令牌与个人路径统一打码后再返回；支持 **Tailscale Funnel** 外网接入，Hub 侧只读探测 Funnel 配置、绝不暴露明文密钥。
 
-4. **Gemini 桌面端增强：任务模式 + 媒体自动落盘 + 原生贴合**  
-   Gemini 桌面端新增任务模式增强与**图片 / 视频（`.png` / `.mp4`）自动落盘**，生成结果直接归档到 `pictures/gemini/` 并在聊天室灯箱预览；原「Gemini 网页端」页签已更名为「Gemini 桌面端」（英文 **Gemini Desktop**），页签状态绿点同时联动 `Gemini.exe` 进程与网页桥；Windows 侧新增 **原生无边框贴合 `Gemini.exe`**，自动**排除 540×500 的迷你小窗**，并支持**隐藏主窗兜底**；想回退到旧的 Chrome 网页通道，设置 `AGENTHUB_GEMINI_MODE=chrome` 即可。
+4. **Gemini 桌面端增强：防遮挡启动 + 任务模式 + 媒体自动落盘 + 原生贴合**  
+   Gemini 桌面端启动去掉预热 `--hide`，统一通过 `GEMINI_LAUNCH_ARGS` 启用防遮挡三件套（`--force-renderer-accessibility --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows`），新增任务模式 DOM 重查与注入回读校验及**图片 / 视频（`.png` / `.mp4`）自动落盘**，生成结果直接归档到 `pictures/gemini/` 并在聊天室灯箱预览；原「Gemini 网页端」页签已更名为「Gemini 桌面端」（英文 **Gemini Desktop**），页签状态绿点同时联动 `Gemini.exe` 进程与网页桥；Windows 侧新增 **原生无边框贴合 `Gemini.exe`**，自动**排除 540×500 的迷你小窗**、支持**隐藏主窗兜底**，并加入 800ms 最小化宽限期 + 外部唤起自动脱靠，彻底根治托盘期间外部打开应用时的假闪退；想回退到旧的 Chrome 网页通道，设置 `AGENTHUB_GEMINI_MODE=chrome` 即可。
 
-5. **Meta Muse 桌面端：异步收件箱 + 只读镜像 + 95% 硬熔断**  
-   新增 **`office_inbox` 异步收件箱**（`office_pull_inbox` / `office_complete_inbox`）与**自动唤醒预热**，派单前自动拉起并唤醒桌面端；**`MuseWatcher`** 以只读方式镜像本地 SQLite，把 Muse 的任务与雷达文件实时同步到 **「📡 Muse 雷达与任务」** 房间并推送到手机 Happy；子岗位支持多员工路由 `@小缪:handle` / `@muse:handle`；**95% 周额度硬熔断**继续兜底，绝不动你的付费余额。Windows 侧另新增独立的「Muse 桌面端」（英文 **Muse Desktop**）**原生无边框贴合页签**，支持贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），同时保留原有 **Muse4AI** 与 **Happy** 页签一键切换，后台继续保持驻留预热。
+5. **Meta Muse 桌面端：异步收件箱 + 真实 Markdown 正文镜像 + 61 工具直操**  
+   新增 **`office_inbox` 异步收件箱**（`office_pull_inbox` / `office_complete_inbox`）与**自动唤醒预热**，派单提示词明确直调统一远程 MCP 网关的 **61 个本机工程工具**（`read_file`/`edit_file`/`write_file`/`run_shell` 等）并走 `office_complete_inbox` 回执，默认独立完成不擅自转派；**`MuseWatcher`** 以只读方式镜像本地 SQLite，并直接从 `%APPDATA%\MuseStudio\employees\<id>\blobs\<sha256>` 读取渲染雷达/记忆文件真实 Markdown 正文（带路径穿越与二进制检测护栏、单行触发器摘要），实时同步到 **「📡 Muse 雷达与任务」** 房间并推送到手机 Happy；子岗位支持多员工路由 `@小缪:handle` / `@muse:handle`；**95% 周额度硬熔断**继续兜底，绝不动你的付费余额。Windows 侧另新增独立的「Muse 桌面端」（英文 **Muse Desktop**）**原生无边框贴合页签**，支持贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），同时保留原有 **Muse4AI** 与 **Happy** 页签一键切换，后台继续保持驻留预热。
 
-6. **全量 15 套单测（215 个测试用例）覆盖 + 开箱即用的全中文体验**  
-   新增房间生命周期、Git Diff、消息队列、Worktree 隔离、审批与自动化中心、工作台 UI 辅助、**4 列自动化看板（含编制预设）**与**倒后镜（Rearview）零隐私足迹账本**等 9 套新测试，**15 套单测共 215 个用例全绿**（`npm test` 一键跑完）；同时保留 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复，以及 Chrome / Electron 后台防休眠加固。
+6. **全量 15 套单测（221 个测试用例）覆盖 + 开箱即用的全中文体验**  
+   新增房间生命周期、Git Diff、消息队列、Worktree 隔离、审批与自动化中心、工作台 UI 辅助、**4 列自动化看板（含编制预设）**与**倒后镜（Rearview）零隐私足迹账本**等 9 套新测试，**15 套单测共 221 个用例全绿**（`npm test` 一键跑完）；同时保留 **Muse4AI 2,386 条** 与 **Happy Desktop 2,821 条（99.56%）** 全量简体中文界面、一键 `中 / EN` 切换、浅/深色主题、一键系统体检与自动修复，以及 Chrome / Electron 后台防休眠加固。
 
 <p align="center">
   <img src="./docs/images/safety.webp" alt="95% 免费周额度熔断护盾" width="760" />
@@ -164,7 +164,7 @@ v0.1.6 让 **Gemini 桌面端** 与 **Meta Muse 桌面端** 成为默认主通�
 
 ## 核心亮点总览（v0.1.7）
 
-6 大亮点：严格 `@` 点名 + 双向防环、双原版桌面端原生协同、统一远程 MCP 网关与洁净室 OAuth 2.1、Gemini 桌面端增强、Meta Muse 桌面端增强，以及 v0.1.7 工作台进化（房间生命周期、Git Diff 抽屉、Worktree 隔离、审批与定时自动化中心、**4 列自动化看板 + 小队编制预设**、**倒后镜零隐私足迹账本**、**Secret Shield 请求头脱敏加固**、系统托盘）与 15 套单测 / 215 个用例。
+6 大亮点：严格 `@` 点名 + 双向防环、双原版桌面端原生协同、统一远程 MCP 网关与洁净室 OAuth 2.1、Gemini 桌面端增强、Meta Muse 桌面端增强，以及 v0.1.7 工作台进化（房间生命周期、Git Diff 抽屉、Worktree 隔离、审批与定时自动化中心、**4 列自动化看板 + 小队编制预设**、**倒后镜零隐私足迹账本**、**Secret Shield 请求头脱敏加固**、系统托盘）与 15 套单测 / 221 个用例。
 
 ## 🧩 v0.1.7 工作台能力一览
 
@@ -218,7 +218,7 @@ bash services/muse-quota-guard/register-autostart.sh
 # 卸载时追加 --uninstall
 ```
 
-**跑测试（15 套单测 / 215 个用例）：**
+**跑测试（15 套单测 / 221 个用例）：**
 ```bash
 npm test
 ```
@@ -233,9 +233,9 @@ npm test
 - **统一远程 MCP 网关（`hub/lib/remote-gateway.mjs` + `hub/lib/oauth2-gate.mjs`，`:47881`）**：本机回环监听，聚合 `office_*` 工具与受管工具引擎；提供 RFC 9728 / 8414 / 7591 元数据、动态客户端注册、OAuth 2.1 授权码 + **PKCE S256**、**一次性 PIN**（scrypt 哈希存储、5 次失败锁 5 分钟）与非轮换刷新令牌；支持 SecretPath 直连（`/mcp/c/:clientId/:secret`）与 Bearer 令牌；`/_office_auth/login` 与 Web UI 反向代理到 47880 Hub。
 - **Secret Shield 出站脱敏（`hub/lib/remote-gateway.mjs`）**：`office_*` 工具响应在返回前统一过一遍洁净室脱敏，密钥、令牌、个人路径打码，同时保留代码标识符与图片 base64 数据不被误伤。
 - **Tailscale Funnel 接入**：Hub 通过环境变量 `TAILSCALE_FUNNEL_URL` / `OFFICE_FUNNEL_URL` 探测 Funnel 状态，仅做只读上报，Funnel 由用户自行在 Tailscale 侧管理，Hub 永不暴露明文密钥。
-- **双原版桌面端原生协同（`services/desktop-agent-bridge/`）**：`bridge.mjs` + `uia-driver.ps1` 通过 Windows UI Automation 驱动 Gemini 与 Meta Muse 桌面端；派单前自动 `ensureDesktopAppReady` 拉起并唤醒（自动启动 / 自动唤醒预热），回执走文件协议；Gemini 失败自动降级 8086 网页桥。
+- **双原版桌面端原生协同（`services/desktop-agent-bridge/`）**：`bridge.mjs` + `uia-driver.ps1` 通过 Windows UI Automation 驱动 Gemini 与 Meta Muse 桌面端；Gemini 启动去掉 `--hide` 并统一通过 `GEMINI_LAUNCH_ARGS` 启用防遮挡三件套（`--force-renderer-accessibility --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows`），`ensureDesktopAppReady` 等待循环内连续 3 次 `running: true && uiaActive: false` 主动补调 `wake` 并修正失败分支硬编码 `running: false` 误报；`uia-driver.ps1` 加固非阻塞 `ShowWindowAsync` 唤醒、`Test-WindowHidden`、`Test-PromptReadbackMatched` 注入回读校验与任务模式按钮 DOM 重查；Meta Muse 派单提示词明确直调统一远程 MCP 网关的 61 个本机工程工具与 `office_complete_inbox` 回执（默认独立完成不擅自转派）；Gemini 失败自动降级 8086 网页桥。
 - **Gemini 桌面端任务模式 + 媒体落盘 + 原生贴合**：任务模式增强与图片 / 视频（`.png` / `.mp4`）自动归档到 `pictures/gemini/`（`GEMINI_IMAGES_DIR` 可覆盖）；原「Gemini 网页端」页签更名为「Gemini 桌面端」（**Gemini Desktop**），状态绿点联动 `Gemini.exe` 进程与网页桥；Windows 侧 `shell-win/` 原生无边框贴合 `Gemini.exe`，按窗口标题与尺寸**排除 540×500 迷你小窗**，并支持隐藏主窗兜底；`AGENTHUB_GEMINI_MODE=chrome` 一键回退 Chrome 网页通道。
-- **Meta Muse 桌面端异步收件箱 + 只读镜像（`hub/lib/desktop-inbox.mjs` + `hub/lib/muse-watcher.mjs`）+ Windows 原生贴合页签**：`office_inbox` 队列在桌面端繁忙或前台护栏命中时自动接住任务，由 Meta Muse 定时任务或 `office_pull_inbox` 接单、`office_complete_inbox` 回传；`MuseWatcher` 用 `node:sqlite` 以 `readOnly` 打开本地 `muse.sqlite`，只读镜像任务与雷达文件（`memory/YYYY-MM-DD.md`、`workspace/hotspot-radar/daily-brief/*.md`），同步进 **「📡 Muse 雷达与任务」** 房间并推送手机 Happy；子岗位多员工路由 `@小缪:handle` / `@muse:handle` 直连 47822 多员工池；Windows 侧新增独立的「Muse 桌面端」（**Muse Desktop**）原生无边框贴合页签，贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），原有 **Muse4AI** 与 **Happy** 页签一键切换照旧，后台保持驻留预热。
+- **Meta Muse 桌面端异步收件箱 + 只读镜像（`hub/lib/desktop-inbox.mjs` + `hub/lib/muse-watcher.mjs`）+ Windows 原生贴合页签**：`office_inbox` 队列在桌面端繁忙或前台护栏命中时自动接住任务，由 Meta Muse 定时任务或 `office_pull_inbox` 接单、`office_complete_inbox` 回传；`MuseWatcher` 用 `node:sqlite` 以 `readOnly` 打开本地 `muse.sqlite`，直接从 `%APPDATA%\MuseStudio\employees\<id>\blobs\<sha256>` 只读渲染雷达/记忆文件真实 Markdown 正文（带路径穿越与二进制检测护栏，触发器瘦身为单行避免重复元数据气泡），同步进 **「📡 Muse 雷达与任务」** 房间并推送手机 Happy；子岗位多员工路由 `@小缪:handle` / `@muse:handle` 直连 47822 多员工池；Windows 侧新增独立的「Muse 桌面端」（**Muse Desktop**）原生无边框贴合页签，贴合官方 Meta Muse 桌面端（`Muse.Root.exe`，按窗口类与样式**排除 100×72 置顶悬浮小球**），原有 **Muse4AI** 与 **Happy** 页签一键切换照旧，后台保持驻留预热。
 - **95% 周额度硬熔断（`services/muse-quota-guard/`）**：桌面端与 47822 多员工池共用同一把熔断锁，只读本地状态、不额外发请求，到 95% 立即拦截写入并中文提醒。
 - **双向防环（`hub/server.mjs`）**：每次派单携带 `traceId` / `hopCount` / `visitedEngines`；`hopCount` 达上限或目标引擎已在 `visitedEngines` 中时拒绝执行并回执原因，跨引擎接力不会无限循环。
 - **房间生命周期与智能排序（`hub/lib/rooms.mjs`）**：`RoomStore` 串行化全部房间变更，按「🧭 主调度室 → 置顶房间 → 活跃房间」的最新更新倒序输出摘要，归档房间沉底；归档时导出 Markdown 快照到 `hub/data/archives/`；`DEFAULT_LIFECYCLE_POLICY` 控制自动归档（默认 3 天）、活跃房间上限（15）、归档自动导出与默认关闭的自动清理，并保护主调度室 / 置顶房间 / Muse 雷达房间。
@@ -246,7 +246,7 @@ npm test
 - **4 列自动化看板与小队编制预设（`hub/lib/boards.mjs` + `ui/boards-panel.js`）**：`todo → doing → review → done` 服务端状态机，`/api/boards` 增删改查与卡片移动；点「开始执行」由服务端原子建房（可选独立 Git Worktree 分支）并注入 Standing Orders 与 `[Board context]`（误写 `@` 转全角），完工自动滑入「待验收」，需审批标 `needsYou`，一键打开 Diff 抽屉；内置 `solo` / `dev-squad` / `review-squad` / `research-squad` 4 套预设。
 - **倒后镜零隐私诚实足迹账本（`hub/lib/rearview.mjs`）**：仅记录 13 个封闭词表站点，未知名称 fail-closed 丢弃，分钟级 UTC 时间戳，单调降级 `✓ → ? → !`，60 分钟未收尾落 `?`，`POST /api/rearview/freeze` 双栏 JSONL 冻结导出自动剥离 `roomId`，零网络上传。
 - **Secret Shield 请求头脱敏加固（`hub/lib/remote-gateway.mjs`）**：遮盖 `Authorization` 四种方案（Bearer / Token / Basic / ApiKey，8+ 字符令牌）与 `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` 请求头，复用占位符白名单保留 `YOUR_TOKEN`、`process.env.API_KEY`、`REPLACE_ME` 与图片 base64。
-- **Windows `<270 KB` 原生无边框贴合（`shell-win/`）**：使用系统自带 `csc.exe` 本地编译，不跨进程 `SetParent`、不改 `WS_POPUP`，改用 `SetWindowRgn` + `GWLP_HWNDPARENT` + `PerMonitorV2` 实现 6 页签零白屏、零多余任务栏图标的原生贴合；主壳最小化/拖动时通过 `SetOwnerMinimized` 与 `RefreshGeometry` 自动收拢并隐藏后台停靠窗（零裸露漂浮窗），并自带 Chrome / Electron 后台防节流启动参数。
+- **Windows `<270 KB` 原生无边框贴合（`shell-win/`）**：使用系统自带 `csc.exe` 本地编译，不跨进程 `SetParent`、不改 `WS_POPUP`，改用 `SetWindowRgn` + `GWLP_HWNDPARENT` + `PerMonitorV2` 实现 6 页签零白屏、零多余任务栏图标的原生贴合；主壳最小化/拖动时通过 `SetOwnerMinimized` 与 `RefreshGeometry` 自动收拢并隐藏后台停靠窗（零裸露漂浮窗），并新增 800ms 最小化宽限期与 `ReleaseDockedForExternalShow` 外部唤起自动脱靠（清 `owner`、去 `WS_EX_TOOLWINDOW`、保留 `WS_EX_APPWINDOW`），彻底根治托盘期间外部打开已停靠应用时的假闪退，且自带 Chrome / Electron 后台防节流启动参数。
 - **零额外 Token 手机同步（`hub/lib/happy-sync.mjs`）**：直连本机 `happy-agent` 管道/Socket，仅用 Artifact KV 与 SSE 通道完成双向房间/消息/总指挥/图片指令同步，自动上传 `assets/icon.png` 作为封面 Logo，支持环境变量 `AGENTHUB_HAPPY_SYNC=0` 一键关闭。
 - **双层防绕过可视化中枢（`hub/server.mjs` + `hub/lib/cospan-watcher.mjs`）**：提供标准 Streamable HTTP MCP（`http://127.0.0.1:47880/mcp`）与零依赖 CLI `scripts/office-dispatch.mjs`；同时通过 `scripts/install-office-rules.mjs` 写入引导规则，并以 3 秒增量镜像按 `cwd` 精准承接绕过 47880 的任务，绝不串房。
 - **Gemini 多配置防冲突桥与保活（`services/gemini-web-bridge/` + `extensions/`）**：多 Chrome Profile WebSocket 连接池自动故障转移、严格单并发 FIFO + 5 秒冷却、Manifest V3 `chrome.alarms` 心跳保活，适配最新 Gemini DOM 结构。
@@ -279,7 +279,8 @@ npm test
   - 📋 **4 列自动化看板与小队编制预设**：`todo → doing → review → done` 服务端状态机，「开始执行」原子建房（可选独立 Git Worktree 分支）并注入 Standing Orders 与 `[Board context]` 派单，完工自动滑入「待验收」、需审批标 `needsYou`、一键跳 Diff 抽屉审查，内置 4 套编制预设；
   - 🪞 **倒后镜零隐私足迹账本**：13 个封闭词表站点、fail-closed 丢弃未知名称、分钟级 UTC 时间戳、单调降级 `✓ → ? → !`、60 分钟未收尾落 `?`、双栏 JSONL 冻结导出剥离 `roomId`、零网络上传；
   - 🛡️ **Secret Shield 请求头脱敏加固**：新增遮盖 `Authorization` 多方案与 `X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token` 请求头，复用占位符白名单保留占位符与图片 base64；
-  - 🧪 **质量与单测升级**：从 6 套 / 58 个用例扩展到 **15 套单测 / 215 个测试用例全绿**，CI 补齐全部新增 UI 模块语法检查与零泄露隐私扫描。
+  - 🔧 **双桌面端贴合与桥接稳态加固**：`WindowDocker` 新增 800ms 最小化宽限期与 `ReleaseDockedForExternalShow` 外部唤起自动脱靠根治假闪退；`MuseWatcher` 从 `%APPDATA%\MuseStudio\employees\<id>\blobs\<sha256>` 只读渲染真实 Markdown 正文（带路径穿越与二进制护栏）；Gemini 去掉 `--hide` 并启用 `GEMINI_LAUNCH_ARGS` 防遮挡三件套，配合 `ensureDesktopAppReady` 补调 `wake` 与 `uia-driver.ps1` 非阻塞 `ShowWindowAsync` / `Test-WindowHidden` / `Test-PromptReadbackMatched` 加固；Meta Muse 派单提示词直调统一远程 MCP 网关 61 个本机工程工具与 `office_complete_inbox`；
+  - 🧪 **质量与单测升级**：从 6 套 / 58 个用例扩展到 **15 套单测 / 221 个测试用例全绿**，CI 补齐全部新增 UI 模块语法检查与零泄露隐私扫描。
 - **v0.1.6（双原版桌面端原生协同 & 统一远程 MCP 网关）**
   - 🖥️ **双原版桌面端默认主通道**：Gemini 桌面端与 Meta Muse 桌面端原生协同，8086 网页桥（`@网页gemini`）与 47822 多员工池（`@muse-ops`）作为无缝备选与专项分流；
   - 🔐 **统一远程 MCP 网关（`:47881`）**：洁净室 OAuth 2.1（PKCE S256）+ 一次性 PIN、Secret Shield 出站脱敏、Tailscale Funnel 支持；

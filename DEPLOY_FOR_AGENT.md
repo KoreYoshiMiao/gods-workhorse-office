@@ -36,7 +36,7 @@ npm.cmd install --no-audit --no-fund
 cd ..\..
 ```
 
-*(Optional — Remote MCP local tool engine)*: If the user explicitly wants local filesystem/shell/desktop tools exposed through the `:47881` Unified Remote MCP Gateway, they may install the optional external `AGPL-3.0-only` stdio tool engine into `services/local-tool-engine/` on demand (see `THIRD_PARTY_NOTICES.md`). Never commit `services/local-tool-engine/node_modules/` or `package-lock.json`.
+*(Optional — Remote MCP local tool engine)*: If the user explicitly wants local filesystem/shell/desktop tools exposed through the `:47881` Unified Remote MCP Gateway, they may install the optional external `AGPL-3.0-only` stdio tool engine into `services/local-tool-engine/` on demand (see `THIRD_PARTY_NOTICES.md`). When enabled, add the target workspace root directory to `allowedRoots` in `~/.agenthub-mesh/tool-engine-data/config.json` (keeping `allowAllPaths: false`, `secretShield: true`, and `sensitivePathGuard: true`) so external project directories are not blocked by the allowlist. Never commit `services/local-tool-engine/node_modules/` or `package-lock.json`.
 
 ---
 
@@ -56,9 +56,9 @@ Verify that `shell-win\bin\AgentHubShell.exe` exists and the compiler exited wit
 
 **NEVER write API keys, PINs, OAuth tokens, or personal paths into any file inside this repository.**
 
-1. **Dual Native Desktop Channels (v0.1.6 Defaults)**:
-   - **Gemini Desktop (`@哈基米` / `@gemini`)**: Defaults to official `Gemini.exe` launched with `--force-renderer-accessibility` (Task Mode enabled by default; `.png`/`.mp4` auto-archived into `pictures/gemini/`, override via `GEMINI_IMAGES_DIR`). Set `AGENTHUB_GEMINI_MODE=chrome` if the user prefers the legacy Chrome `--app` web bridge.
-   - **Meta Muse Desktop (`@小缪` / `@muse`)**: Defaults to official `Muse.Root.exe` with auto-wake prewarm and `office_inbox` async queue (`~/.agenthub-mesh/desktop-inbox.json`). Specialist sub-roles `@小缪:<handle>` / `@muse:<handle>` or `@muse-ops` route directly to the `47822` multi-employee pool (default employee `muse-ops`, override with `MUSE_EMPLOYEE=<handle>`).
+1. **Dual Native Desktop Channels (v0.1.6 Defaults & v0.1.7 Hardening)**:
+   - **Gemini Desktop (`@哈基米` / `@gemini`)**: Defaults to official `Gemini.exe` launched without `--hide` using the `GEMINI_LAUNCH_ARGS` anti-occlusion trio (`--force-renderer-accessibility --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows`; Task Mode enabled by default with DOM re-query & readback verification; `.png`/`.mp4` auto-archived into `pictures/gemini/`, override via `GEMINI_IMAGES_DIR`). Set `AGENTHUB_GEMINI_MODE=chrome` if the user prefers the legacy Chrome `--app` web bridge.
+   - **Meta Muse Desktop (`@小缪` / `@muse`)**: Defaults to official `Muse.Root.exe` with auto-wake prewarm and `office_inbox` async queue (`~/.agenthub-mesh/desktop-inbox.json`). Dispatch prompts explicitly instruct Meta Muse Desktop to call the unified remote MCP gateway's **61 local engineering tools** (`read_file`/`edit_file`/`write_file`/`run_shell`, etc.) directly and report via `office_complete_inbox` (forbidding Windows node `files.write` only for `.receipt.json` receipts), completing tasks independently by default. Specialist sub-roles `@小缪:<handle>` / `@muse:<handle>` or `@muse-ops` route directly to the `47822` multi-employee pool (default employee `muse-ops`, override with `MUSE_EMPLOYEE=<handle>`).
 2. **Muse 95% Weekly Quota Guard (`127.0.0.1:47822`) & Read-Only `MuseWatcher`**:
    - Both read `%APPDATA%\MuseStudio\data\muse.sqlite` in strictly `readOnly` mode (override with `MUSE_DB_PATH`).
    - If the user uses Muse4AI MCP, ask the user to set `MUSE4AI_KEY` in the OS environment (Windows User Environment Variable or macOS Keychain). Never echo the raw key back in logs.
@@ -68,19 +68,19 @@ Verify that `shell-win\bin\AgentHubShell.exe` exists and the compiler exited wit
 4. **Gemini Anti-Ban Web Bridge Fallback (`127.0.0.1:8085/8086`)**:
    - Load unpacked Chrome extension from `extensions\gemini-browser-mcp-enhanced\` inside the active Chrome profile (set `AGENTHUB_GEMINI_ISOLATED=1` only if an isolated `profiles\chrome-gemini` profile is desired).
    - Pause and ask the user to sign in to `https://gemini.google.com/app` manually if not signed in.
-4. **New in v0.1.7 — Tray, Lifecycle, Diff, Worktree & Approvals**:
+5. **New in v0.1.7 — Tray, Lifecycle, Diff, Worktree & Approvals**:
    - **System tray**: closing the Windows shell minimizes it to the tray; restore by double-clicking the tray icon (a second launch wakes the running instance via the `AgentHubShell_WakeFromTray` message). Use the tray menu's **Exit** item to quit fully.
    - **Room lifecycle**: rooms auto-archive after 3 days of inactivity (keep at most 15 active); archived rooms re-wake on a new message or dispatch and snapshots land in `hub/data/archives/`.
    - **Git Worktree isolation**: tick the Worktree option when creating a room to bind an isolated branch and working directory; merge-and-archive from the room's Worktree panel.
    - **Approvals & automations**: the center aggregates pending approvals, `desktopInbox` tasks and Muse guard alerts; a 60-second scheduler runs `/api/automations` tasks. Never approve a pending item on the user's behalf — hand it to the user.
-5. **Optional Autostart Registration** (ask the user first):
+6. **Optional Autostart Registration** (ask the user first):
    - Windows Hub autostart: `scripts\register-hub-autostart.ps1` (writes its hidden launcher to `%LOCALAPPDATA%\AgentHubMesh\run-hub-hidden.vbs`, keeping the repo clean)
    - Windows bridges: `services\gemini-web-bridge\register-autostart.ps1` and `services\muse-quota-guard\register-autostart.ps1`
    - macOS: use the `register-autostart.sh` scripts in the macOS section below (`LaunchAgents`).
-6. **Optional Simplified Chinese Patches** (always confirm with user first, and close target app before patching):
+7. **Optional Simplified Chinese Patches** (always confirm with user first, and close target app before patching):
    - `python patches\muse4ai-zh-cn\patch-zh-cn.py` (restorable with `--restore`)
    - `python patches\happy-zh-cn\patch-happy-zh-cn.py` (restorable with `--restore`)
-7. **Office Dispatch Guard** (recommended; Windows / macOS / Linux):
+8. **Office Dispatch Guard** (recommended; Windows / macOS / Linux):
    Install lightweight rules into detected Antigravity, Codex, Claude, and DSH homes so cross-agent work goes through the visible Office at `127.0.0.1:47880`:
 
    ```bash
@@ -113,7 +113,7 @@ Verify that `shell-win\bin\AgentHubShell.exe` exists and the compiler exited wit
    - `GET http://127.0.0.1:47880/api/rearview` returns the zero-privacy footprint ledger stats + entries (`200 OK`); `POST /api/rearview/freeze` returns the redacted JSONL freeze snapshot
    - `GET http://127.0.0.1:47881/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource` return HTTP 200 JSON
    - `GET http://127.0.0.1:47880/api/events` streams an initial `agent_state` SSE payload
-3. Run syntax checks, full unit test suite (**15 suites / 215 tests**), and privacy scanner from the repo root:
+3. Run syntax checks, full unit test suite (**15 suites / 221 tests**), and privacy scanner from the repo root:
    ```powershell
    npm.cmd run check
    npm.cmd test

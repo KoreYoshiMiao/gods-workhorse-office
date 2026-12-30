@@ -1,6 +1,6 @@
 # 上帝的牛马办公室 v0.1.7
 
-这一版把总指挥室从「能聊天」推进到「能干活、能管房、能审 diff」的工作台：**房间生命周期与智能排序**、**工作台交互升级与 Git Diff 审阅抽屉**、**Git Worktree 隔离工作区**、**统一审批/待办与定时自动化中心（含 Happy 手机端同步）**、**4 列自动化看板与小队编制预设**、**倒后镜（Rearview）零隐私诚实足迹账本**、**Secret Shield 请求头脱敏加固**，并补上桌面端的**最小化到系统托盘**；单测也从 6 套 / 58 个用例扩到 **15 套 / 215 个用例全绿**。
+这一版把总指挥室从「能聊天」推进到「能干活、能管房、能审 diff」的工作台：**房间生命周期与智能排序**、**工作台交互升级与 Git Diff 审阅抽屉**、**Git Worktree 隔离工作区**、**统一审批/待办与定时自动化中心（含 Happy 手机端同步）**、**4 列自动化看板与小队编制预设**、**倒后镜（Rearview）零隐私诚实足迹账本**、**Secret Shield 请求头脱敏加固**、**双桌面端贴合与桥接稳态加固**，并补上桌面端的**最小化到系统托盘**；单测也从 6 套 / 58 个用例扩到 **15 套 / 221 个用例全绿**。
 
 ## 本版亮点
 
@@ -50,8 +50,13 @@
   - 新增遮盖 **`Authorization: Bearer / Token / Basic / ApiKey`**（8+ 字符不透明令牌）以及 **`X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token`** 请求头。
   - 继续复用**占位符白名单**，保留 `YOUR_TOKEN`、`process.env.API_KEY`、`REPLACE_ME` 等占位符与图片 base64 数据，不被误伤。
 
+- **双桌面端贴合与桥接稳态加固（Dual Desktop Docking & Bridge Reliability）**
+  - **`MuseWatcher` 真实 Markdown 正文渲染**：直接从 `%APPDATA%\MuseStudio\employees\<id>\blobs\<sha256>` 以只读方式读取并渲染雷达/记忆文件真实 Markdown 正文（内置路径穿越与二进制检测护栏，触发器瘦身为单行避免重复元数据气泡）。
+  - **`WindowDocker` 最小化/托盘外部唤起自动脱靠**：新增 800ms 最小化宽限期与 `ReleaseDockedForExternalShow`——主壳最小化/托盘期间保持停靠窗口零漏出；超过 800ms 后若用户从外部打开已停靠应用（`Muse.Root`、`Muse4AI`、`Gemini`、`Happy`），自动脱靠恢复可见并还原任务栏按钮（清 `owner`、去 `WS_EX_TOOLWINDOW`、保留 `WS_EX_APPWINDOW`），彻底根治假闪退。
+  - **双桌面端防遮挡、非阻塞唤醒与 61 工具直操提示词**：Gemini 启动去掉预热 `--hide`，统一通过 `GEMINI_LAUNCH_ARGS` 启用防遮挡三件套（`--force-renderer-accessibility --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows`）；`ensureDesktopAppReady` 等待循环内连续 3 次 `running: true` 且 `uiaActive: false` 主动补调 `wake` 并修正失败分支硬编码 `running: false` 误报；`uia-driver.ps1` 加固非阻塞 `ShowWindowAsync` 唤醒、`Test-WindowHidden`、`Test-PromptReadbackMatched` 注入回读校验与任务模式按钮 DOM 重查；Meta Muse 桌面端派单提示词明确直调统一远程 MCP 网关的 61 个本机工程工具（`read_file`/`edit_file`/`write_file`/`run_shell` 等）与 `office_complete_inbox` 回执（仅回执禁用 Windows 节点 `files.write` 写 `.receipt.json`），默认独立完成不擅自转派。
+
 - **质量与单测升级（Expanded Test & CI Gates）**
-  - 单测从 **6 套 / 58 个用例**扩展到 **15 套 / 215 个测试用例全绿**（`npm test`）：新增房间生命周期 `rooms`、Git Diff `git-diff`、工作台 UI 辅助 `p1-ui-helpers` / `p2-ui-helpers`、消息队列 `room-queue`、Worktree 隔离 `worktree`、审批与自动化中心 `approval-center`、倒后镜 `rearview`、4 列看板 `boards` 共 9 套新测试。
+  - 单测从 **6 套 / 58 个用例**扩展到 **15 套 / 221 个测试用例全绿**（`npm test`）：新增房间生命周期 `rooms`、Git Diff `git-diff`、工作台 UI 辅助 `p1-ui-helpers` / `p2-ui-helpers`、消息队列 `room-queue`、Worktree 隔离 `worktree`、审批与自动化中心 `approval-center`、倒后镜 `rearview`、4 列看板 `boards` 共 9 套新测试。
   - CI 补齐全部新增 UI 模块的语法检查，并继续强制执行零泄露隐私扫描。
 
 ## 📥 下载指引
@@ -123,8 +128,13 @@
   - Now also masks **`Authorization: Bearer / Token / Basic / ApiKey`** (8+ character opaque tokens) and **`X-API-Key` / `X-Auth-Token` / `Api-Key` / `Access-Token`** headers.
   - Still reuses the **placeholder allow-list**, preserving placeholders such as `YOUR_TOKEN`, `process.env.API_KEY` and `REPLACE_ME` as well as image base64 data.
 
+- **Dual Desktop Docking & Bridge Reliability**
+  - **`MuseWatcher` real Markdown body rendering**: directly reads and renders radar/memory Markdown bodies read-only from `%APPDATA%\MuseStudio\employees\<id>\blobs\<sha256>` with path-traversal and binary-detection guards, slimming triggers to a single line to avoid duplicate metadata bubbles.
+  - **`WindowDocker` auto-undock on external launch**: adds an 800ms minimize grace period and `ReleaseDockedForExternalShow`—docked windows stay zero-leak hidden while the main shell is minimized or in the tray, and after 800ms externally opening any docked app (`Muse.Root`, `Muse4AI`, `Gemini`, `Happy`) automatically undocks it to restore visibility and its taskbar button (clearing `owner` & `WS_EX_TOOLWINDOW`, keeping `WS_EX_APPWINDOW`), eliminating false crashes.
+  - **Anti-occlusion launch, non-blocking wake & 61-tool MCP direct-call prompts**: Gemini drops prewarm `--hide` and uses the `GEMINI_LAUNCH_ARGS` anti-occlusion trio (`--force-renderer-accessibility --disable-features=CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows`); `ensureDesktopAppReady` actively calls `wake` after 3 consecutive `running: true && uiaActive: false` polls and fixes hardcoded `running: false` error reporting; `uia-driver.ps1` adds non-blocking `ShowWindowAsync` wake, `Test-WindowHidden`, `Test-PromptReadbackMatched` submit verification, and task-mode toggle DOM re-query; Meta Muse desktop dispatch prompts directly invoke the 61 local engineering tools on the unified remote MCP gateway (`read_file`/`edit_file`/`write_file`/`run_shell`, etc.) + `office_complete_inbox` (forbidding Windows node `files.write` only for `.receipt.json` receipts) and default to standalone completion without unauthorized handoffs.
+
 - **Expanded Test & CI Gates**
-  - Unit coverage grew from **6 suites / 58 cases** to **15 suites / 215 test cases, all green** (`npm test`): nine new suites cover room lifecycle (`rooms`), Git diff (`git-diff`), workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`), message queue (`room-queue`), Worktree isolation (`worktree`), the approval & automations center (`approval-center`), Rearview (`rearview`) and 4-column boards (`boards`).
+  - Unit coverage grew from **6 suites / 58 cases** to **15 suites / 221 test cases, all green** (`npm test`): nine new suites cover room lifecycle (`rooms`), Git diff (`git-diff`), workbench UI helpers (`p1-ui-helpers` / `p2-ui-helpers`), message queue (`room-queue`), Worktree isolation (`worktree`), the approval & automations center (`approval-center`), Rearview (`rearview`) and 4-column boards (`boards`).
   - CI now syntax-checks every new UI module and keeps the mandatory zero-leak privacy scan.
 
 ### 📥 Download Guide

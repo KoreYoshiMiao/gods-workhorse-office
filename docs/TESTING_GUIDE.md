@@ -52,6 +52,8 @@
     - 拖拽主壳时，停靠在主壳后方的 `Gemini` 与 `Muse` 窗口同步收拢到主壳边界内，绝不探头漏边；
     - **最小化主壳时**，`Gemini` 与 `Muse` 窗口立刻 `SW_HIDE` 隐藏，桌面上**零裸露漂浮窗**；
     - **还原主壳后**，双窗重新收拢在主壳内侧；紧接着调用 `office_desktop_status`，双端依然返回 `running: true, uiaActive: true, inputFound: true`（耗时约 `4~6s` 并行探测）。
+- [ ] **操作：** 在主壳最小化或退入系统托盘超过 **800ms** 后，从外部（开始菜单/快捷方式/桌面图标）重新唤起已停靠的 `Muse.Root` 或 `Gemini`（以及 `Muse4AI` / `Happy`）。
+  - **预期：** `WindowDocker` 自动触发 `ReleaseDockedForExternalShow` 脱靠并恢复窗口可见，同时还原任务栏按钮（清 `owner`、去 `WS_EX_TOOLWINDOW`、保留 `WS_EX_APPWINDOW`），4 秒内不被主壳吞回隐藏、无假闪退。
 
 ## 场景五：Gemini 桌面端任务模式增强与图片/视频自动落盘
 
@@ -65,7 +67,7 @@
 ## 场景六：Meta Muse 异步收件箱、`MuseWatcher` 镜像、多员工路由与 95% 熔断
 
 - [ ] **操作：** 检查 `GET http://127.0.0.1:47880/api/health` 中的 `museWatcher` 字段及 `hub/data/muse-watcher-state.json`。
-  - **预期：** 首次启动只建基线不刷屏历史任务；当本地 `muse.sqlite` 产生新任务或雷达文件（`memory/YYYY-MM-DD.md`、`workspace/hotspot-radar/daily-brief/*.md`）更新时，只读镜像进 **「📡 Muse 雷达与任务」** 房间并同步到手机 Happy。
+  - **预期：** 首次启动只建基线不刷屏历史任务；当本地 `muse.sqlite` 产生新任务或雷达文件（`memory/YYYY-MM-DD.md`、`workspace/hotspot-radar/daily-brief/*.md`）更新时，只读镜像进 **「📡 Muse 雷达与任务」** 房间并同步到手机 Happy；雷达文件镜像直接从 `%APPDATA%\MuseStudio\employees\<id>\blobs\<sha256>` 只读渲染**真实 Markdown 正文**（非仅 SHA-256 元数据，且触发器为单行摘要无重复元数据气泡，带路径穿越与二进制检测护栏）。
 - [ ] **操作：** 向 `@小缪` 派单测试桌面端自动唤醒与 `office_inbox` 队列（`office_pull_inbox` / `office_complete_inbox`）；并测试 `@小缪:<handle>` 或 `@muse-ops` 路由到 `47822` 多员工池。
   - **预期：** 桌面端未激活时自动预热唤醒；前台护栏命中时安全入队不打扰当前输入窗口；子岗位标签准确分流至对应员工。
 - [ ] **操作：** 查看 `GET http://127.0.0.1:47822/quota`，并在周额度达到 **95%**（或 `additional.usedPercent > 0`）时测试写入型调用。
@@ -88,14 +90,14 @@
 - [ ] **操作：** 打开「插件与部署库」，点击卡片的「体检」「启动/重启」「应用补丁 / 还原补丁」及 Happy 配置「保存并热更新」。
   - **预期：** 状态刷新准确；改写 `happy.toml` / `mcp.toml` 前自动生成 `.bak-*` 备份，绝不暴露明文密钥。
 
-## 场景十：全量自动化语法检查与 15 套单测（215 个用例）
+## 场景十：全量自动化语法检查与 15 套单测（221 个用例）
 
 - [ ] **操作：** 在仓库根目录运行：
   ```powershell
   npm.cmd run check
   npm.cmd test
   ```
-  - **预期：** 全部核心 JS/MJS 文件（含 `git-diff.mjs`、`worktree.mjs`、`approval-center.mjs`、`rearview.mjs`、`boards.mjs` 与全部新增 UI 模块）语法检查退出码 `0`；**15 套单测共 215 个用例全部通过，0 失败**（`rooms`、`git-diff`、`p1-ui-helpers`、`room-queue`、`desktop-bridge`、`desktop-inbox`、`happy-sync`、`muse-watcher`、`remote-gateway`、`transcript-watcher`、`worktree`、`approval-center`、`p2-ui-helpers`、`rearview`、`boards`）；PowerShell 脚本（`start-agenthub.ps1`、`register-hub-autostart.ps1`、`uia-driver.ps1`）解析 `0` 错误；`scripts/build-shell.ps1` 编译 `0 errors, 0 warnings`。
+  - **预期：** 全部核心 JS/MJS 文件（含 `git-diff.mjs`、`worktree.mjs`、`approval-center.mjs`、`rearview.mjs`、`boards.mjs` 与全部新增 UI 模块）语法检查退出码 `0`；**15 套单测共 221 个用例全部通过，0 失败**（`rooms`、`git-diff`、`p1-ui-helpers`、`room-queue`、`desktop-bridge`、`desktop-inbox`、`happy-sync`、`muse-watcher`、`remote-gateway`、`transcript-watcher`、`worktree`、`approval-center`、`p2-ui-helpers`、`rearview`、`boards`）；PowerShell 脚本（`start-agenthub.ps1`、`register-hub-autostart.ps1`、`uia-driver.ps1`）解析 `0` 错误；`scripts/build-shell.ps1` 编译 `0 errors, 0 warnings`。
 
 ## 场景十一：推送前隐私扫描门禁
 
@@ -224,4 +226,4 @@
 ### M7：shell-electron 窗口、快捷键与门禁
 
 - [ ] **操作：** 启动 shell-electron，切换全部标签并测试拖拽缩放、Retina 缩放及 `Cmd+C/V/A/Z`，再在仓库根执行 `npm run check && npm test && bash scripts/scan-privacy.sh`。
-  - **预期：** 单一原生窗口无白屏/错位，常规编辑快捷键有效，**215/215** 单测通过（15 套）且隐私扫描 **0 问题**。
+  - **预期：** 单一原生窗口无白屏/错位，常规编辑快捷键有效，**221/221** 单测通过（15 套）且隐私扫描 **0 问题**。
