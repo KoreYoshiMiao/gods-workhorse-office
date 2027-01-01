@@ -13,7 +13,7 @@
    -------------------------------------------------------------------------- */
 
 .command-grid.has-diff-drawer {
-  grid-template-columns: 218px minmax(0, 1fr) 420px;
+  grid-template-columns: 256px minmax(0, 1fr) 420px;
 }
 
 .diff-drawer {
@@ -428,62 +428,55 @@
    -------------------------------------------------------------------------- */
 
 .room-filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
-  padding: 2px 0 8px;
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-deep);
+  border: 1px solid var(--line);
 }
 
 .room-filter-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  min-width: 0;
+  padding: 4px 2px;
+  border-radius: 7px;
+  border: 0;
   background: transparent;
   color: var(--text-mute);
   font-size: 10.5px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.3;
   white-space: nowrap;
   cursor: pointer;
-  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .room-filter-chip:hover {
   background: var(--hover);
   color: var(--text-strong);
-  border-color: var(--active-border);
 }
 
 .room-filter-chip.is-active {
   background: var(--surface);
   color: var(--text-strong);
-  border-color: var(--active-border);
-  box-shadow: var(--card-shadow);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 .room-filter-chip .room-filter-count {
   font-family: var(--mono);
-  font-size: 10px;
-  opacity: 0.8;
-}
-
-@keyframes room-ring-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--emerald, #10b981) 42%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in srgb, var(--emerald, #10b981) 0%, transparent);
-  }
+  font-size: 9.5px;
+  opacity: 0.72;
 }
 
 .room-item.is-running {
-  border-color: color-mix(in srgb, var(--emerald, #10b981) 34%, var(--line));
-  animation: room-ring-pulse 1.8s ease-in-out infinite;
+  border-color: transparent;
 }
 
 .room-item.is-running::after {
@@ -493,24 +486,22 @@
   border-radius: 50%;
   flex: 0 0 auto;
   background: var(--emerald, #10b981);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--emerald, #10b981) 20%, transparent);
-}
-
-@keyframes room-ring-attention {
-  0%,
-  100% {
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--indigo, #7c6cf6) 55%, transparent),
-      0 0 14px -2px color-mix(in srgb, var(--cyan, #38bdf8) 38%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--indigo, #7c6cf6) 72%, transparent),
-      0 0 20px 0 color-mix(in srgb, var(--cyan, #38bdf8) 52%, transparent);
-  }
 }
 
 .room-item.needs-attention {
-  border-color: color-mix(in srgb, var(--indigo, #7c6cf6) 40%, var(--line));
-  animation: room-ring-attention 2.4s ease-in-out infinite;
+  border-color: transparent;
+}
+
+.room-item.needs-attention:not(.is-active)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 14px;
+  border-radius: 0 3px 3px 0;
+  background: var(--amber, #f59e0b);
 }
 
 .room-item.needs-attention .room-item-name,
@@ -957,14 +948,14 @@
 
 @media (max-width: 1280px) {
   .command-grid.has-diff-drawer {
-    grid-template-columns: 218px minmax(0, 1fr) 330px;
+    grid-template-columns: 256px minmax(0, 1fr) 330px;
   }
 }
 
 @media (max-width: 1100px) {
   .command-grid.has-diff-drawer {
     position: relative;
-    grid-template-columns: 218px minmax(0, 1fr);
+    grid-template-columns: 256px minmax(0, 1fr);
   }
 
   .diff-drawer {

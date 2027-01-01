@@ -52,7 +52,7 @@ const TABS = {
 
 const THEME_STORAGE_KEY = "agenthub-theme-mode";
 const LANG_STORAGE_KEY = "agenthub-ui-lang";
-const RAIL_STORAGE_KEY = "agenthub-rail-mode";
+const RAIL_STORAGE_KEY = "agenthub-rail-mode-v4";
 const DISPATCH_MODE_STORAGE_KEY = "agenthub-dispatch-mode";
 const themeMedia = window.matchMedia?.("(prefers-color-scheme: dark)") || null;
 
@@ -72,9 +72,11 @@ const UI_I18N = {
       gemini: { label: "Gemini 桌面端", short: "Gemini", title: "Gemini 桌面端", eyebrow: "原生窗口贴合 · 任务模式与自动落盘" },
       plugins: { label: "插件与部署库", short: "插件", title: "插件与部署库", eyebrow: "本地桥接、补丁与热配置中心" }
     },
+    railMini: "固定窄栏",
+    railMiniShort: "窄栏",
     railPinned: "常驻侧栏",
     railPinnedShort: "常驻",
-    railAuto: "自动隐藏",
+    railAuto: "悬停展开",
     railAutoShort: "自动",
     healthBtn: "系统体检",
     healthShort: "体检",
@@ -87,7 +89,7 @@ const UI_I18N = {
     themePaper: "纸墨",
     themeSystem: "系统",
     themeDark: "深色",
-    newRoom: "新建房间",
+    newRoom: "新建",
     roomsHead: "协作房间",
     manageRooms: "整理",
     archivedHead: "已归档",
@@ -201,9 +203,11 @@ const UI_I18N = {
       gemini: { label: "Gemini Desktop", short: "Gemini", title: "Gemini Desktop", eyebrow: "Native docked window · task mode & auto-save" },
       plugins: { label: "Plugins & Deploy", short: "Hub", title: "Plugins & Deploy Hub", eyebrow: "Bridges, guards, patches & live config" }
     },
+    railMini: "Fixed Mini",
+    railMiniShort: "Mini",
     railPinned: "Pinned Rail",
     railPinnedShort: "Pinned",
-    railAuto: "Auto-Hide",
+    railAuto: "Hover Auto",
     railAutoShort: "Auto",
     healthBtn: "Health Check",
     healthShort: "Check",
@@ -216,7 +220,7 @@ const UI_I18N = {
     themePaper: "Paper",
     themeSystem: "Auto",
     themeDark: "Dark",
-    newRoom: "New Room",
+    newRoom: "New",
     roomsHead: "Rooms",
     manageRooms: "Clean up",
     archivedHead: "Archived",
@@ -366,7 +370,7 @@ let eventSource = null;
 let resizeRaf = 0;
 let currentThemeMode = "light";
 let currentLang = "zh";
-let currentRailMode = "auto";
+let currentRailMode = "mini";
 let currentDispatchMode = "act";
 let roomQueue = null;
 let diffDrawer = null;
@@ -405,11 +409,11 @@ let railCollapseTimer = 0;
 function readSavedRailMode() {
   try {
     const saved = localStorage.getItem(RAIL_STORAGE_KEY);
-    if (saved === "auto" || saved === "pinned") return saved;
+    if (saved === "mini" || saved === "auto" || saved === "pinned") return saved;
   } catch {
     // ignore
   }
-  return "auto";
+  return "mini";
 }
 
 function syncRailViewportTransition() {
@@ -433,15 +437,35 @@ function updateRailPinButton() {
   btn.setAttribute("aria-pressed", pinned ? "true" : "false");
   const label = btn.querySelector(".rail-action-label");
   const short = btn.querySelector(".rail-action-short");
-  if (label) label.textContent = pinned ? dict.railPinned : dict.railAuto;
-  if (short) short.textContent = pinned ? dict.railPinnedShort : dict.railAutoShort;
-  btn.title = pinned
-    ? (currentLang === "en" ? "Sidebar pinned (click for Auto-Hide)" : "侧边栏常驻中（点击切为自动隐藏）")
-    : (currentLang === "en" ? "Sidebar Auto-Hide (click to Pin)" : "侧边栏自动隐藏中（点击固定常驻）");
+  if (label) {
+    label.textContent = pinned
+      ? dict.railPinned
+      : currentRailMode === "auto"
+        ? dict.railAuto
+        : dict.railMini;
+  }
+  if (short) {
+    short.textContent = pinned
+      ? dict.railPinnedShort
+      : currentRailMode === "auto"
+        ? dict.railAutoShort
+        : dict.railMiniShort;
+  }
+  const titleText = currentRailMode === "mini"
+    ? (currentLang === "en" ? "Fixed mini rail (no hover expand · click for Hover Auto)" : "侧边栏已固定为窄竖排（移入不展开 · 点击切为悬停展开）")
+    : currentRailMode === "auto"
+      ? (currentLang === "en" ? "Hover auto-expand rail (click to Pin)" : "侧边栏悬停自动展开（点击切为常驻展开）")
+      : (currentLang === "en" ? "Pinned rail (click for Fixed Mini)" : "侧边栏常驻展开中（点击切为固定窄竖排）");
+  btn.title = titleText;
+  btn.setAttribute("aria-label", titleText);
 }
 
 function applyRailMode(mode, persist = true) {
-  currentRailMode = mode === "pinned" ? "pinned" : "auto";
+  currentRailMode = mode === "pinned" || mode === "auto" ? mode : "mini";
+  if (railCollapseTimer) {
+    clearTimeout(railCollapseTimer);
+    railCollapseTimer = 0;
+  }
   if (persist) {
     try {
       localStorage.setItem(RAIL_STORAGE_KEY, currentRailMode);
@@ -449,10 +473,9 @@ function applyRailMode(mode, persist = true) {
       // ignore
     }
   }
-  document.body.classList.toggle("rail-auto", currentRailMode === "auto");
-  if (currentRailMode === "pinned") {
-    document.body.classList.remove("rail-expanded");
-  }
+  document.body.classList.remove("rail-hidden", "rail-expanded");
+  document.body.classList.toggle("rail-mini", currentRailMode === "mini");
+  document.body.classList.toggle("rail-auto", currentRailMode === "mini" || currentRailMode === "auto");
   updateRailPinButton();
   syncRailViewportTransition();
 }
@@ -489,6 +512,8 @@ function applyLang(lang, persist = true) {
   if (brandMini) brandMini.textContent = dict.brandMini;
 
   for (const [tabKey, meta] of Object.entries(dict.tabs)) {
+    const tabBtn = document.querySelector(`#rail-nav .nav-tab[data-tab="${tabKey}"]`);
+    if (tabBtn) tabBtn.title = meta.label;
     const lbl = document.querySelector(`#rail-nav .nav-tab[data-tab="${tabKey}"] .nav-label`);
     if (lbl) lbl.textContent = meta.label;
     const sht = document.querySelector(`#rail-nav .nav-tab[data-tab="${tabKey}"] .nav-short`);
@@ -524,7 +549,7 @@ function applyLang(lang, persist = true) {
   setSpan("#btn-unarchive-current", dict.unarchiveRoom);
   setSpan("#btn-export-current", dict.exportArchive);
   setSpan('label[for="room-cwd"]', dict.cwdLabel);
-  setSpan(".block-title span:first-child", dict.membersHead);
+  setSpan(".status-engines-label", dict.membersHead);
   setSpan("#btn-send-label", dict.sendLabel);
   setSpan('#dispatch-mode-switch [data-dispatch-mode="act"] span', currentLang === "en" ? "Act" : "执行");
   setSpan('#dispatch-mode-switch [data-dispatch-mode="plan"] span', currentLang === "en" ? "Plan" : "规划");
@@ -549,6 +574,8 @@ function applyLang(lang, persist = true) {
   setTitle("#btn-notify-toggle", dict.btnNotifyTitle);
   setTitle("#btn-diff-drawer", dict.btnDiffTitle);
   setTitle("#btn-boards", dict.boardsTitle);
+  setTitle("#btn-health", dict.healthBtn);
+  setTitle("#btn-privacy", dict.privacyBtn);
   setTitle("#btn-rearview", dict.rearviewTitle);
   setTitle("#btn-approval-center", dict.approvalTitle);
   setTitle("#btn-worktree-merge", dict.worktreeMergeTitle);
@@ -565,7 +592,8 @@ function applyLang(lang, persist = true) {
   const newRoomBtn = document.getElementById("btn-new-room");
   if (newRoomBtn) {
     const svg = newRoomBtn.querySelector("svg")?.outerHTML || "";
-    newRoomBtn.innerHTML = `${svg}${dict.newRoom}`;
+    newRoomBtn.innerHTML = `${svg}<span>${dict.newRoom}</span>`;
+    newRoomBtn.title = currentLang === "en" ? "New Collaboration Room" : "新建协作房间";
   }
   const input = document.getElementById("composer-input");
   if (input) input.placeholder = dict.composerPlaceholder;
@@ -1369,19 +1397,58 @@ function renderStaticDockAvatars() {
   });
 }
 
+function buildStatusMascotTooltip(engine, on, st, live) {
+  const disp = engineDisplay(engine, currentLang);
+  const aliasLabel = disp.alias.startsWith("@") ? disp.alias : `@${disp.alias}`;
+  const stateLabel = STATE_LABELS[st];
+  const head = stateLabel
+    ? `${disp.name} (${aliasLabel}) · ${stateLabel}${live?.taskSummary ? `：${live.taskSummary}` : ""}`
+    : `${disp.name} (${aliasLabel}) · ${disp.role}`;
+  const roomHint = on
+    ? (currentLang === "en" ? "In current room · click to remove, right-click to @" : "已在当前房间 · 点击移出，右键 @")
+    : (currentLang === "en" ? "Not in room · click to add, right-click to @" : "未加入当前房间 · 点击加入，右键 @");
+  return `${head} · ${roomHint}`;
+}
+
+function syncStatusMascotsRoomState() {
+  const room = activeRoom();
+  const members = Array.isArray(room?.members) ? room.members : [];
+  const countEl = document.getElementById("member-count");
+  if (countEl) countEl.textContent = `${members.length}/${ENGINES.length}`;
+
+  document.querySelectorAll(".status-mascot[data-engine]").forEach((btn) => {
+    const id = btn.dataset.engine;
+    const engine = getEngine(id);
+    if (!engine) return;
+    const on = members.includes(id);
+    const st = liveStateOf(id);
+    const live = state.agentSnapshot?.activeAgents?.find((a) => a.id === id);
+    const tip = buildStatusMascotTooltip(engine, on, st, live);
+    btn.classList.toggle("is-in-room", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+    btn.setAttribute("aria-label", tip);
+    btn.title = tip;
+  });
+}
+
 function renderStatusMascots() {
   const host = document.getElementById("status-mascots");
   if (!host) return;
+  const members = Array.isArray(activeRoom()?.members) ? activeRoom().members : [];
   host.innerHTML = ENGINES.map((engine) => {
+    const on = members.includes(engine.id);
     const st = liveStateOf(engine.id);
     const disp = engineDisplay(engine, currentLang);
-    const label = STATE_LABELS[st];
-    const title = label ? `${disp.name} · ${label}` : `${disp.name} · ${disp.role}`;
+    const live = state.agentSnapshot?.activeAgents?.find((a) => a.id === engine.id);
+    const tip = buildStatusMascotTooltip(engine, on, st, live);
     return (
-      `<button class="status-mascot" type="button" data-engine="${escapeAttr(engine.id)}" ` +
-      `data-state="${st}" title="${escapeAttr(title)}">` +
+      `<button class="status-mascot${on ? " is-in-room" : ""}" type="button" ` +
+      `data-engine="${escapeAttr(engine.id)}" data-state="${st}" ` +
+      `style="--pill-color:${engine.color};" aria-pressed="${on ? "true" : "false"}" ` +
+      `aria-label="${escapeAttr(tip)}" title="${escapeAttr(tip)}">` +
       renderAvatar(engine.id, { size: 18, state: st }) +
       `<span>${escapeHtml(disp.name)}</span>` +
+      `<i class="mascot-room-dot" aria-hidden="true"></i>` +
       `</button>`
     );
   }).join("");
@@ -1389,12 +1456,18 @@ function renderStatusMascots() {
   host.querySelectorAll(".status-mascot").forEach((btn) => {
     btn.querySelector(".avatar")?.setAttribute("data-live-avatar", "1");
     btn.addEventListener("click", () => {
+      void toggleRoomMember(btn.dataset.engine);
+    });
+    btn.addEventListener("contextmenu", (e) => {
+      e.preventDefault();
       const engine = getEngine(btn.dataset.engine);
       if (!engine) return;
       switchTab("command");
       insertMentionAlias(engineDisplay(engine, currentLang).alias);
     });
   });
+
+  syncStatusMascotsRoomState();
 }
 
 function updateCommanderBadge() {
@@ -1456,17 +1529,18 @@ function applyAgentSnapshot(snapshot) {
     if (id) setAvatarState(node, liveStateOf(id));
   });
 
+  const members = Array.isArray(activeRoom()?.members) ? activeRoom().members : [];
   document.querySelectorAll(".status-mascot[data-engine]").forEach((btn) => {
     const id = btn.dataset.engine;
     const st = liveStateOf(id);
     const engine = getEngine(id);
     const live = snapshot.activeAgents?.find((a) => a.id === id);
+    const on = members.includes(id);
     btn.dataset.state = st;
     if (engine) {
-      const label = STATE_LABELS[st];
-      btn.title = label
-        ? `${engine.name} · ${label}${live?.taskSummary ? `：${live.taskSummary}` : ""}`
-        : `${engine.name} · ${engine.role}`;
+      const tip = buildStatusMascotTooltip(engine, on, st, live);
+      btn.title = tip;
+      btn.setAttribute("aria-label", tip);
     }
   });
 
@@ -1795,8 +1869,6 @@ function renderRoomDetails() {
   const worktreePillEl = document.getElementById("room-worktree-pill");
   const worktreeMergeEl = document.getElementById("btn-worktree-merge");
   const cwdEl = document.getElementById("room-cwd");
-  const countEl = document.getElementById("member-count");
-  const pillsEl = document.getElementById("member-pills");
   const stripEl = document.getElementById("member-strip");
   const quickEl = document.getElementById("quick-mentions");
 
@@ -1808,8 +1880,7 @@ function renderRoomDetails() {
     if (worktreePillEl) worktreePillEl.hidden = true;
     if (worktreeMergeEl) worktreeMergeEl.hidden = true;
     if (cwdEl) cwdEl.value = "";
-    if (countEl) countEl.textContent = `0/${ENGINES.length}`;
-    if (pillsEl) pillsEl.innerHTML = "";
+    syncStatusMascotsRoomState();
     if (stripEl) stripEl.innerHTML = "";
     if (quickEl) quickEl.innerHTML = "";
     if (banner) banner.hidden = true;
@@ -1870,28 +1941,7 @@ function renderRoomDetails() {
     }
   }
   if (cwdEl && document.activeElement !== cwdEl) cwdEl.value = room.cwd || "";
-  if (countEl) countEl.textContent = `${room.members.length}/${ENGINES.length}`;
-
-  if (pillsEl) {
-    pillsEl.innerHTML = ENGINES.map((engine) => {
-      const on = room.members.includes(engine.id);
-      const st = liveStateOf(engine.id);
-      const disp = engineDisplay(engine, currentLang);
-      return (
-        `<button class="member-pill${on ? " is-on" : ""}" type="button" ` +
-        `data-engine="${escapeAttr(engine.id)}" style="--pill-color:${engine.color};">` +
-        renderAvatar(engine.id, { size: 22, state: st }) +
-        `<span>${escapeHtml(disp.name)}</span>` +
-        `<span class="member-tag">${on ? escapeHtml(disp.alias) : (currentLang === "en" ? "Off" : "未加入")}</span>` +
-        `</button>`
-      );
-    }).join("");
-
-    pillsEl.querySelectorAll(".member-pill").forEach((pill) => {
-      pill.querySelector(".avatar")?.setAttribute("data-live-avatar", "1");
-      pill.addEventListener("click", () => void toggleRoomMember(pill.dataset.engine));
-    });
-  }
+  syncStatusMascotsRoomState();
 
   if (stripEl) {
     stripEl.innerHTML = room.members
@@ -2410,6 +2460,16 @@ async function toggleRoomMember(engineId) {
     const idx = state.rooms.findIndex((r) => r.id === room.id);
     if (idx !== -1) state.rooms[idx] = updated;
     renderRoomDetails();
+    syncStatusMascotsRoomState();
+    const eng = getEngine(engineId);
+    const dispName = eng ? engineDisplay(eng, currentLang).name : engineId;
+    showToast(
+      currentLang === "en"
+        ? (exists ? `Removed ${dispName} from room` : `Added ${dispName} to room`)
+        : (exists ? `已将 ${dispName} 移出当前房间` : `已将 ${dispName} 加入当前房间`),
+      "ok",
+      1800
+    );
   } catch (err) {
     showToast(`更新成员失败：${err.message}`, "error");
   }
@@ -3200,7 +3260,9 @@ function updateClock() {
    -------------------------------------------------------------------------- */
 function bindEvents() {
   document.querySelectorAll("#rail-nav .nav-tab").forEach((btn) => {
-    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    btn.addEventListener("click", () => {
+      switchTab(btn.dataset.tab);
+    });
   });
 
   const railEl = document.getElementById("rail");
@@ -3228,12 +3290,18 @@ function bindEvents() {
   });
 
   document.getElementById("btn-rail-pin")?.addEventListener("click", () => {
-    const next = currentRailMode === "pinned" ? "auto" : "pinned";
+    const next = currentRailMode === "mini"
+      ? "auto"
+      : currentRailMode === "auto"
+        ? "pinned"
+        : "mini";
     applyRailMode(next, true);
     showToast(
-      next === "pinned"
-        ? (currentLang === "en" ? "Sidebar pinned" : "侧边栏已设为常驻展开")
-        : (currentLang === "en" ? "Sidebar set to Auto-Hide (hover to expand)" : "侧边栏已设为自动隐藏（鼠标移入展开）"),
+      next === "mini"
+        ? (currentLang === "en" ? "Sidebar locked to mini rail (no hover expand)" : "侧边栏已固定为窄竖排（移入不展开）")
+        : next === "auto"
+          ? (currentLang === "en" ? "Sidebar set to hover auto-expand" : "侧边栏已切为悬停自动展开")
+          : (currentLang === "en" ? "Sidebar pinned open" : "侧边栏已设为常驻展开"),
       "ok",
       2200
     );
