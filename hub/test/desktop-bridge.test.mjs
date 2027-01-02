@@ -27,7 +27,9 @@ function runningStatus(target, overrides = {}) {
 /** Extract taskId + receiptPath from an injected prompt text. */
 function parseInjected(text) {
   const taskMatch = text.match(/taskId=(dt_[a-z0-9_]+)/i);
-  const pathMatch = text.match(/([A-Za-z]:\\[^\s"]+\.receipt\.json)/);
+  const pathMatch =
+    text.match(/filePath="([^"]+\.receipt\.json)"/) ||
+    text.match(/((?:[A-Za-z]:\\|\/)[^\s"]+\.receipt\.json)/);
   return {
     taskId: taskMatch ? taskMatch[1] : null,
     receiptPath: pathMatch ? pathMatch[1] : null,

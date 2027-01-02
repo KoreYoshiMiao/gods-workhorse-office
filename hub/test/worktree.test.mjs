@@ -48,7 +48,8 @@ function commitFile(dir, name, content, message = "chore: seed") {
 
 function withTempDir(fn) {
   return async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-worktree-test-"));
+    const realpath = fs.realpathSync.native || fs.realpathSync;
+    const dir = realpath(fs.mkdtempSync(path.join(os.tmpdir(), "agenthub-worktree-test-")));
     try {
       await fn(dir);
     } finally {

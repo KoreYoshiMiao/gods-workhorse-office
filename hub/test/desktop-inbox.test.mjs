@@ -138,21 +138,23 @@ test("complete without receiptPath does not write a receipt", async () => {
 test("stale claimed task is auto-released back to pending after claimTtlMs", async () => {
   const dir = tmpDir();
   const filePath = path.join(dir, "inbox.json");
-  const inbox = createDesktopInbox({ filePath, claimTtlMs: 30 });
+  let fakeNow = Date.parse("2027-01-01T00:00:00.000Z");
+  const inbox = createDesktopInbox({ filePath, claimTtlMs: 1000, now: () => fakeNow });
 
   await inbox.enqueue({ taskId: "ib_stale", target: "muse", prompt: "long job" });
   const claimed = await inbox.pull({ target: "muse", claim: true });
   assert.equal(claimed.length, 1);
   assert.equal(claimed[0].status, "claimed");
 
-  // 把 claimedAt 改到 TTL 之外，再 pull：应先被释放回 pending 并重新领取。
-  await new Promise((r) => setTimeout(r, 60));
+  // 推进时钟超出 TTL，再 pull：应先被释放回 pending 并重新领取。
+  fakeNow += 1500;
   const afterTtl = await inbox.pull({ target: "muse", claim: true });
   assert.equal(afterTtl.length, 1);
   assert.equal(afterTtl[0].taskId, "ib_stale");
   assert.equal(afterTtl[0].status, "claimed");
 
   // 未过 TTL 时不会重复领取。
+  fakeNow += 200;
   const tooSoon = await inbox.pull({ target: "muse", claim: true });
   assert.deepEqual(tooSoon, []);
 

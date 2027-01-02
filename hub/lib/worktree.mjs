@@ -130,11 +130,35 @@ export function parseWorktreeList(stdout) {
   return entries;
 }
 
+/** Resolve symlinks and Windows 8.3 short paths (walking up for missing leaf paths). */
+function canonicalPath(p) {
+  if (!p) return "";
+  const abs = path.resolve(String(p).trim());
+  const realpath = fs.realpathSync.native || fs.realpathSync;
+  try {
+    return realpath(abs);
+  } catch {
+    const tail = [];
+    let cur = abs;
+    while (true) {
+      const parent = path.dirname(cur);
+      if (parent === cur) return abs;
+      tail.unshift(path.basename(cur));
+      cur = parent;
+      try {
+        return path.join(realpath(cur), ...tail);
+      } catch {
+        // walk up to nearest existing ancestor
+      }
+    }
+  }
+}
+
 /** Normalize a filesystem path for comparison across Windows slash styles. */
 function normalizePath(p) {
   if (!p) return "";
-  const abs = path.resolve(String(p).trim());
-  return process.platform === "win32" ? abs.toLowerCase() : abs;
+  const canon = canonicalPath(p);
+  return process.platform === "win32" ? canon.toLowerCase() : canon;
 }
 
 function samePath(a, b) {
@@ -274,8 +298,9 @@ export async function probeGitRepo(cwd) {
     }
     return { ...empty, ok: false, error: msg };
   }
-  const repoRoot = top.stdout.trim().replace(/\r?\n/g, "");
-  if (!repoRoot) return empty;
+  const rawRoot = top.stdout.trim().replace(/\r?\n/g, "");
+  if (!rawRoot) return empty;
+  const repoRoot = canonicalPath(rawRoot);
 
   const branchRes = await runGit(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
   const branch = branchRes.ok ? branchRes.stdout.trim() : null;
@@ -330,7 +355,7 @@ export async function createRoomWorktree({
   const repoRoot = probe.repoRoot;
   const nameSlug = slugify(roomName, "room");
   const repoSlug = slugify(path.basename(repoRoot), "repo");
-  const resolvedRoot = path.resolve(String(worktreesRoot || DEFAULT_WORKTREES_ROOT));
+  const resolvedRoot = canonicalPath(String(worktreesRoot || DEFAULT_WORKTREES_ROOT));
   const worktreePath = path.join(resolvedRoot, repoSlug, nameSlug);
 
   if (samePath(worktreePath, repoRoot)) {
@@ -370,7 +395,7 @@ export async function createRoomWorktree({
 
   const worktree = {
     repoRoot,
-    worktreePath,
+    worktreePath: canonicalPath(worktreePath),
     branch: branchResult.branch,
     baseBranch: baseRef,
     createdAt: new Date().toISOString(),

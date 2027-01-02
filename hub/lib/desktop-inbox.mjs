@@ -91,6 +91,7 @@ export function createDesktopInbox({
   filePath = DEFAULT_INBOX_FILE,
   maxItems = DEFAULT_MAX_ITEMS,
   claimTtlMs = DEFAULT_CLAIM_TTL_MS,
+  now = Date.now,
 } = {}) {
   const storeFile = path.resolve(filePath);
   const cap =
@@ -98,6 +99,8 @@ export function createDesktopInbox({
       ? Math.trunc(Number(maxItems))
       : DEFAULT_MAX_ITEMS;
   const ttl = clampTtl(claimTtlMs, DEFAULT_CLAIM_TTL_MS);
+  const clock = typeof now === "function" ? now : Date.now;
+  const currentIso = () => new Date(clock()).toISOString();
 
   // 内存队列 + 懒加载：首次访问时同步读盘，保证进程内多次调用共享状态。
   let store = null;
@@ -138,7 +141,7 @@ export function createDesktopInbox({
   /** 将过期未完成的 claimed 任务释放回 pending（同步改内存，返回是否有变化）。 */
   function releaseExpiredClaims() {
     const s = ensure();
-    const now = Date.now();
+    const nowMs = clock();
     let changed = false;
     for (const item of s.items) {
       if (!item || item.status !== "claimed") continue;
@@ -146,10 +149,10 @@ export function createDesktopInbox({
         typeof item.claimedAt === "number"
           ? item.claimedAt
           : Date.parse(item.claimedAt || "") || 0;
-      if (claimedAtMs && now - claimedAtMs > ttl) {
+      if (claimedAtMs && nowMs - claimedAtMs > ttl) {
         item.status = "pending";
         item.claimedAt = null;
-        item.updatedAt = nowIso();
+        item.updatedAt = currentIso();
         changed = true;
       }
     }
@@ -176,12 +179,12 @@ export function createDesktopInbox({
     const id =
       typeof taskId === "string" && taskId.trim()
         ? taskId.trim()
-        : `ib_${t}_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+        : `ib_${t}_${clock()}_${crypto.randomBytes(3).toString("hex")}`;
     // 同 taskId 已存在：覆盖旧记录，避免队列里出现两份同 id。
     const existingIdx = s.items.findIndex((it) => it && it.taskId === id);
     if (existingIdx >= 0) s.items.splice(existingIdx, 1);
 
-    const stamp = nowIso();
+    const stamp = currentIso();
     const item = {
       taskId: id,
       target: t,
@@ -223,7 +226,7 @@ export function createDesktopInbox({
     }
 
     if (claim === true) {
-      const stamp = nowIso();
+      const stamp = currentIso();
       for (const it of pending) {
         it.status = "claimed";
         it.claimedAt = stamp;
@@ -247,7 +250,7 @@ export function createDesktopInbox({
     if (!item) return null;
     item.receiptPath =
       typeof receiptPath === "string" && receiptPath.trim() ? receiptPath : null;
-    item.updatedAt = nowIso();
+    item.updatedAt = currentIso();
     await persist();
     return { ...item };
   }
@@ -267,7 +270,7 @@ export function createDesktopInbox({
     }
     const finalStatus = VALID_FINAL_STATUSES.has(status) ? status : "done";
     const item = s.items[idx];
-    const stamp = nowIso();
+    const stamp = currentIso();
     item.status = finalStatus;
     item.completedAt = stamp;
     item.updatedAt = stamp;

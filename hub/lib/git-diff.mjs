@@ -405,8 +405,11 @@ export async function getRoomFileDiff(cwd, filePath, options = {}) {
   // 校验符号链接/真实路径是否仍位于 repoRoot 内（防止经 symlink 越界）
   try {
     if (fs.existsSync(targetAbs)) {
-      const realTarget = fs.realpathSync(targetAbs);
-      const realRoot = fs.realpathSync(repoRoot);
+      const realpath = fs.realpathSync.native || fs.realpathSync;
+      const realTargetRaw = realpath(targetAbs);
+      const realRootRaw = realpath(repoRoot);
+      const realTarget = process.platform === "win32" ? realTargetRaw.toLowerCase() : realTargetRaw;
+      const realRoot = process.platform === "win32" ? realRootRaw.toLowerCase() : realRootRaw;
       if (realTarget !== realRoot && !realTarget.startsWith(realRoot + path.sep)) {
         return fail("路径越界 repoRoot", "PATH_TRAVERSAL");
       }

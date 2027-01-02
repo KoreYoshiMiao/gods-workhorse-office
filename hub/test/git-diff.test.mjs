@@ -108,7 +108,7 @@ test(
     assert.equal(status.isGitRepo, true);
     assert.equal(status.branch, "main");
     assert.equal(status.clean, false);
-    assert.equal(status.repoRoot.replace(/\\/g, "/").toLowerCase(), fs.realpathSync(dir).replace(/\\/g, "/").toLowerCase());
+    assert.equal(status.repoRoot.replace(/\\/g, "/").toLowerCase(), (fs.realpathSync.native || fs.realpathSync)(dir).replace(/\\/g, "/").toLowerCase());
 
     const byPath = Object.fromEntries(status.files.map((f) => [f.path, f]));
     assert.ok(byPath["tracked.txt"], "modified file present");
