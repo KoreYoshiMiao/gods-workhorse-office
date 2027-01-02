@@ -47,6 +47,12 @@ import { createApprovalCenter } from "./lib/approval-center.mjs";
 import { createRearviewLedger } from "./lib/rearview.mjs";
 import { createBoardStore, buildBoardDispatchPrompt, SQUAD_PRESETS } from "./lib/boards.mjs";
 import {
+  readToolEngineRoots,
+  ensureAllowedRoot,
+  removeAllowedRoot,
+  isPathCoveredByRoots,
+} from "./lib/tool-engine-roots.mjs";
+import {
   getDesktopBridgeStatus,
   ensureDesktopAppReady,
   dispatchToDesktopAgent,
@@ -76,6 +82,7 @@ const PICTURES_DIR = path.join(REPO_ROOT, "pictures");
 const ROOMS_FILE = path.join(__dirname, "data", "rooms.json");
 const COSPAN_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_COSPAN_TIMEOUT_MS, 1_200_000);
 const GEMINI_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_GEMINI_TIMEOUT_MS, 620_000);
+const DESKTOP_TIMEOUT_MS = parsePositiveInt(process.env.AGENTHUB_DESKTOP_TIMEOUT_MS, 600_000);
 const MEDIA_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4"]);
 
 // Embedded remote gateway (replaces the old scripts/office-public-proxy.mjs).
@@ -1117,16 +1124,42 @@ function desktopFailureReason(res) {
   return [...new Set(parts)].join("；");
 }
 
-// Gemini Desktop (UIA bridge). On unreachable / not-running / timeout it
-// degrades to the existing gemini_web (8086) path with a light prefix.
+let lastToolEngineRootAddedAt = 0;
+
+function syncToolEngineWorkspaceRoot(cwd, { allowAdd = true } = {}) {
+  const raw = String(cwd || "").trim();
+  if (!raw || !allowAdd) return { ok: false, skipped: true };
+  try {
+    const res = ensureAllowedRoot(raw);
+    if (res?.ok && res.added) {
+      lastToolEngineRootAddedAt = Date.now();
+    }
+    return res;
+  } catch (err) {
+    console.warn("[hub] syncToolEngineWorkspaceRoot failed:", err?.message || err);
+    return { ok: false, error: err?.message || String(err) };
+  }
+}
+
+async function waitToolEngineConfigHotReloadIfNeeded() {
+  if (!lastToolEngineRootAddedAt) return;
+  const elapsed = Date.now() - lastToolEngineRootAddedAt;
+  if (elapsed >= 0 && elapsed < 2200) {
+    await new Promise((resolve) => setTimeout(resolve, 2200 - elapsed));
+  }
+}
+
+// Gemini Desktop (UIA bridge). Only degrades to gemini_web (8086) when the
+// desktop app is unreachable / failed before injection — never on post-inject timeout.
 async function runGeminiDesktop(prompt, cwd, trace) {
+  await waitToolEngineConfigHotReloadIfNeeded();
   let res;
   try {
     res = await dispatchToDesktopAgent({
       target: "gemini",
       prompt,
       workspace: cwd,
-      timeoutMs: 300_000,
+      timeoutMs: DESKTOP_TIMEOUT_MS,
       traceId: trace?.traceId,
       hopCount: trace?.hopCount || 0,
     });
@@ -1137,7 +1170,15 @@ async function runGeminiDesktop(prompt, cwd, trace) {
     const text = String(res.summary || "").trim() || "（Gemini 桌面端未返回文本摘要）";
     return { text, images: extractImagePaths(text), isError: false, blocked: false };
   }
-  if (res && (res.fallbackSuggested || res.running === false || res.timedOut)) {
+  if (res?.timedOut || res?.injected) {
+    return {
+      text: `GEMINI 桌面端等待回执超时（任务已注入桌面端，未自动降级网页端；请检查桌面端进度或回执文件：${res.receiptPath || ""}）`,
+      images: [],
+      isError: true,
+      blocked: false,
+    };
+  }
+  if (res && !res.timedOut && !res.injected && (res.running === false || res.fallbackSuggested)) {
     const reason = desktopFailureReason(res);
     try {
       const fallback = await runGeminiWeb(prompt);
@@ -1172,6 +1213,7 @@ async function runMuseDesktop(prompt, cwd, trace, room = null) {
   const quotaBlock = await checkMuseQuotaGuard("桌面端");
   if (quotaBlock) return quotaBlock;
 
+  await waitToolEngineConfigHotReloadIfNeeded();
   const traceId = trace?.traceId || null;
   const hopCount = trace?.hopCount || 0;
   let inboxItem = null;
@@ -1199,7 +1241,7 @@ async function runMuseDesktop(prompt, cwd, trace, room = null) {
       traceId,
       hopCount,
       maxInlineChars: 3500,
-      timeoutMs: 300_000,
+      timeoutMs: DESKTOP_TIMEOUT_MS,
       inboxTaskId: inboxItem?.taskId || "",
       onTaskCreated: async ({ receiptPath }) => {
         if (inboxItem && receiptPath) {
@@ -1645,6 +1687,7 @@ router.post("/api/rooms", async ({ req, res }) => {
       pinned: Boolean(body.pinned),
     });
   }
+  syncToolEngineWorkspaceRoot(room.cwd);
   eventHub.broadcastEvent("room_list", {
     type: "room_list",
     action: "created",
@@ -1775,6 +1818,9 @@ router.post("/api/rooms/:id/export", async ({ res, params }) => {
 router.patch("/api/rooms/:id", async ({ req, res, params }) => {
   const body = await readJsonBody(req);
   const room = roomStore.update(params.id, body);
+  if (body && typeof body.cwd === "string" && body.cwd.trim()) {
+    syncToolEngineWorkspaceRoot(room.cwd);
+  }
   eventHub.broadcastEvent("room_list", {
     type: "room_list",
     action: "updated",
@@ -2714,11 +2760,15 @@ async function handleOfficeMcpToolCall(toolName, args = {}, ctx = {}) {
   }
 
   if (toolName === "office_create_room") {
+    const isRemoteGatewayCall = sourceTag === "remote-gateway" || clientId !== "loopback";
     const room = roomStore.create({
       name: toolArgs.name,
       cwd: toolArgs.cwd,
       members: toolArgs.members,
     });
+    if (!isRemoteGatewayCall) {
+      syncToolEngineWorkspaceRoot(room.cwd);
+    }
     eventHub.broadcastEvent("room_list", {
       type: "room_list",
       action: "created",
@@ -2832,6 +2882,9 @@ async function handleOfficeMcpToolCall(toolName, args = {}, ctx = {}) {
         : [];
     const hasExplicitWait = Number.isFinite(Number(toolArgs.waitSeconds)) && Number(toolArgs.waitSeconds) >= 0;
     const isRemoteGatewayCall = sourceTag === "remote-gateway" || clientId !== "loopback";
+    if (!isRemoteGatewayCall) {
+      syncToolEngineWorkspaceRoot(room.cwd);
+    }
     const waitMs = hasExplicitWait
       ? Math.min(180_000, Math.round(Number(toolArgs.waitSeconds) * 1000))
       : isRemoteGatewayCall
@@ -3124,6 +3177,7 @@ router.post("/api/boards/:boardId/cards/:cardId/move", async ({ req, res, params
     status: "working",
     error: "",
   });
+  syncToolEngineWorkspaceRoot(room.cwd);
 
   eventHub.broadcastEvent("room_list", {
     type: "room_list",
@@ -3450,14 +3504,54 @@ router.get("/api/gateway/status", async ({ res }) => {
   } catch {
     tailscaleFunnel = { available: false, configured: false };
   }
+  const rawToolEngine = managedToolEngine?.getStatus?.() || null;
+  const rootsSnap = readToolEngineRoots();
+  const toolEngine = rawToolEngine
+    ? {
+        ...rawToolEngine,
+        allowedRoots: rootsSnap.allowedRoots || [],
+        allowAllPaths: Boolean(rootsSnap.allowAllPaths),
+        secretShield: Boolean(rootsSnap.secretShield),
+        sensitivePathGuard: Boolean(rootsSnap.sensitivePathGuard),
+      }
+    : null;
   sendJson(res, 200, {
     ok: true,
     gateway: remoteGateway?.getStatus?.() || null,
-    toolEngine: managedToolEngine?.getStatus?.() || null,
+    toolEngine,
     desktop,
     tailscaleFunnel,
     timestamp: new Date().toISOString(),
   });
+});
+
+// ── Managed Tool Engine allowedRoots API (loopback-only, no secrets) ───────
+router.get("/api/tool-engine/roots", async ({ res }) => {
+  const snap = readToolEngineRoots();
+  sendJson(res, snap.ok ? 200 : 500, snap);
+});
+
+router.post("/api/tool-engine/roots", async ({ req, res }) => {
+  const body = await readJsonBody(req, 16 * 1024);
+  const targetPath = typeof body?.path === "string" ? body.path : "";
+  const result = ensureAllowedRoot(targetPath);
+  if (result?.ok && result.added) {
+    lastToolEngineRootAddedAt = Date.now();
+  }
+  sendJson(res, result?.ok ? 200 : 400, result);
+});
+
+router.delete("/api/tool-engine/roots", async ({ req, res, url }) => {
+  const queryPath = url.searchParams.get("path") || "";
+  let bodyPath = "";
+  try {
+    const body = await readJsonBody(req, 16 * 1024);
+    if (typeof body?.path === "string") bodyPath = body.path;
+  } catch {
+    // Allow DELETE with ?path= and empty body
+  }
+  const result = removeAllowedRoot(bodyPath || queryPath);
+  sendJson(res, result?.ok ? 200 : 400, result);
 });
 
 router.post("/api/gateway/pin", async ({ res }) => {
@@ -3602,7 +3696,8 @@ try {
       host: "127.0.0.1",
       hubPort: HUB_PORT,
       officeTools: HUB_MCP_TOOLS,
-      officeToolHandler: (name, args, ctx) => handleOfficeMcpToolCall(name, args, ctx || {}),
+      officeToolHandler: (name, args, ctx) =>
+        handleOfficeMcpToolCall(name, args, { ...(ctx || {}), source: "remote-gateway" }),
       toolEngine: managedToolEngine,
     });
   }

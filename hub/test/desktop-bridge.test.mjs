@@ -1093,3 +1093,67 @@ test("ensureDesktopAppReady wakes hidden gemini window even when cached uiaActiv
   assert.equal(res.status.hidden, false);
   assert.deepEqual(calls, ["status:gemini", "wake:gemini", "status:gemini"]);
 });
+
+test("timeout result marks injected:true alongside timedOut:true", async () => {
+  const dir = makeTempDir();
+  const driverRunner = async (action, target) => {
+    if (action === "status") return runningStatus(target);
+    if (action === "inject") return { ok: true, target, mode: "uia", injected: true };
+    throw new Error("unexpected action " + action);
+  };
+
+  const res = await dispatchToDesktopAgent({
+    target: "gemini",
+    prompt: "slow task",
+    receiptsDir: dir,
+    driverRunner,
+    timeoutMs: 80,
+    pollIntervalMs: 20,
+    extendWhileGenerating: false,
+  });
+
+  assert.equal(res.ok, false);
+  assert.equal(res.injected, true);
+  assert.equal(res.timedOut, true);
+  assert.equal(res.fallbackSuggested, true);
+});
+
+test("extendWhileGenerating extends deadline when status reports generating:true", async () => {
+  const dir = makeTempDir();
+  let statusChecks = 0;
+  let injectedTaskId = "";
+  let injectedReceipt = "";
+
+  const driverRunner = async (action, target, promptFile) => {
+    if (action === "status") {
+      statusChecks += 1;
+      return runningStatus(target, { generating: statusChecks >= 2 });
+    }
+    if (action === "inject") {
+      const text = await fsp.readFile(promptFile, "utf8");
+      const parsed = parseInjected(text);
+      injectedTaskId = parsed.taskId;
+      injectedReceipt = parsed.receiptPath;
+      setTimeout(() => {
+        fsp.writeFile(injectedReceipt, JSON.stringify(makeReceipt(injectedTaskId, { summary: "finished in grace" })), "utf8");
+      }, 170);
+      return { ok: true, target, mode: "uia", injected: true };
+    }
+    throw new Error("unexpected action " + action);
+  };
+
+  const res = await dispatchToDesktopAgent({
+    target: "gemini",
+    prompt: "grace task",
+    receiptsDir: dir,
+    driverRunner,
+    timeoutMs: 90,
+    extendWhileGenerating: true,
+    maxTimeoutMs: 600,
+    pollIntervalMs: 25,
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(res.summary, "finished in grace");
+  assert.ok(statusChecks >= 2, "should probe status when initial deadline expires");
+});

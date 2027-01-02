@@ -26,7 +26,7 @@ import https from "node:https";
 const HUB_BASE = process.env.AGENTHUB_URL || "http://127.0.0.1:47880";
 const DISPATCH_TIMEOUT_MS = Math.max(
   60_000,
-  Number.parseInt(process.env.AGENTHUB_DISPATCH_TIMEOUT_MS || "660000", 10) || 660_000
+  Number.parseInt(process.env.AGENTHUB_DISPATCH_TIMEOUT_MS || "960000", 10) || 960_000
 );
 
 function postJson(urlString, bodyObj, timeoutMs) {

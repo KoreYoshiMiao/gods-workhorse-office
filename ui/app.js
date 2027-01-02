@@ -356,6 +356,11 @@ const state = {
   roomFilter: "all",
   plugins: [],
   happyConfig: null,
+  toolEngineRoots: {
+    loaded: false,
+    allowAllPaths: false,
+    allowedRoots: []
+  },
   mentionMenu: {
     open: false,
     start: 0,
@@ -1941,6 +1946,7 @@ function renderRoomDetails() {
     }
   }
   if (cwdEl && document.activeElement !== cwdEl) cwdEl.value = room.cwd || "";
+  renderRoomCwdAuth(room.cwd || "");
   syncStatusMascotsRoomState();
 
   if (stripEl) {
@@ -2473,6 +2479,151 @@ async function toggleRoomMember(engineId) {
   } catch (err) {
     showToast(`更新成员失败：${err.message}`, "error");
   }
+}
+
+function normalizeRootPathForUi(p) {
+  let s = String(p || "").trim().replace(/\//g, "\\");
+  while (s.length > 3 && s.endsWith("\\")) s = s.slice(0, -1);
+  return s.toLowerCase();
+}
+
+function isCwdAuthorized(cwd) {
+  if (!state.toolEngineRoots.loaded) return null;
+  if (state.toolEngineRoots.allowAllPaths) return true;
+  const target = normalizeRootPathForUi(cwd);
+  if (!target) return null;
+  for (const r of state.toolEngineRoots.allowedRoots || []) {
+    const base = normalizeRootPathForUi(r);
+    if (!base) continue;
+    if (target === base || target.startsWith(base.endsWith("\\") ? base : `${base}\\`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function renderRoomCwdAuth(cwd) {
+  const pill = document.getElementById("room-cwd-auth-pill");
+  if (!pill) return;
+  const auth = isCwdAuthorized(cwd);
+  pill.classList.remove("is-ok", "is-warn");
+  if (auth === null) {
+    pill.textContent = currentLang === "en" ? "Checking…" : "检测授权中…";
+    pill.dataset.action = "manage";
+  } else if (auth) {
+    pill.textContent = currentLang === "en" ? "✓ Desktop Authorized" : "✓ 桌面端已授权";
+    pill.classList.add("is-ok");
+    pill.dataset.action = "manage";
+  } else {
+    pill.textContent = currentLang === "en" ? "⚠ Allow Desktop Access" : "⚠ 未授权桌面端 · 点此放行";
+    pill.classList.add("is-warn");
+    pill.dataset.action = "grant";
+  }
+}
+
+async function loadToolEngineRoots() {
+  try {
+    const res = await api("/api/tool-engine/roots");
+    state.toolEngineRoots = {
+      loaded: true,
+      allowAllPaths: Boolean(res.allowAllPaths),
+      allowedRoots: Array.isArray(res.allowedRoots) ? res.allowedRoots : []
+    };
+  } catch {
+    state.toolEngineRoots.loaded = false;
+  }
+  renderRoomCwdAuth(activeRoom()?.cwd || "");
+}
+
+function openToolEngineRootsModal() {
+  const renderListHtml = () => {
+    const roots = state.toolEngineRoots.allowedRoots || [];
+    if (!roots.length) {
+      return `<p class="hint">当前没有已授权目录。</p>`;
+    }
+    return roots
+      .map(
+        (r) =>
+          `<div class="roots-modal-item">` +
+          `<span class="roots-modal-path" title="${escapeAttr(r)}">${escapeHtml(r)}</span>` +
+          `<button class="btn btn-ghost btn-xs" type="button" data-root-remove="${escapeAttr(r)}">移除</button>` +
+          `</div>`
+      )
+      .join("");
+  };
+
+  const defaultPath = activeRoom()?.cwd || "";
+  openModal({
+    title: "桌面端工具引擎目录白名单",
+    bodyHtml:
+      `<p class="hint" style="margin-bottom:8px;">仅放行下列目录供小缪 / 哈基米桌面端通过远程 MCP 读写；新增或修改房间工作区时自动同步，无需重启。</p>` +
+      `<div class="roots-modal-list" id="roots-modal-list">${renderListHtml()}</div>` +
+      `<div class="roots-modal-add">` +
+      `<input class="input" id="roots-modal-input" type="text" spellcheck="false" value="${escapeAttr(isCwdAuthorized(defaultPath) === false ? defaultPath : "")}" placeholder="输入要放行的绝对路径，例如 D:\\projects\\demo" />` +
+      `<button class="btn btn-primary btn-xs" type="button" id="roots-modal-add-btn">添加放行</button>` +
+      `</div>`,
+    actions: [{ label: "关闭", className: "btn btn-ghost", onClick: closeModal }]
+  });
+
+  const modalList = document.getElementById("roots-modal-list");
+  const modalInput = document.getElementById("roots-modal-input");
+  const addBtn = document.getElementById("roots-modal-add-btn");
+
+  const bindRemoveButtons = () => {
+    modalList?.querySelectorAll("[data-root-remove]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const target = btn.dataset.rootRemove;
+        if (!target) return;
+        try {
+          const res = await api("/api/tool-engine/roots", {
+            method: "DELETE",
+            body: { path: target }
+          });
+          if (!res.ok) throw new Error(res.error || "移除失败");
+          await loadToolEngineRoots();
+          if (modalList) {
+            modalList.innerHTML = renderListHtml();
+            bindRemoveButtons();
+          }
+          showToast("已移除目录白名单", "ok");
+        } catch (err) {
+          showToast(`移除失败：${err.message}`, "error");
+        }
+      });
+    });
+  };
+  bindRemoveButtons();
+
+  const doAdd = async () => {
+    const val = modalInput?.value?.trim();
+    if (!val) {
+      showToast("请输入目录绝对路径", "warn");
+      return;
+    }
+    try {
+      const res = await api("/api/tool-engine/roots", {
+        method: "POST",
+        body: { path: val }
+      });
+      if (!res.ok) throw new Error(res.error || "添加失败");
+      await loadToolEngineRoots();
+      if (modalList) {
+        modalList.innerHTML = renderListHtml();
+        bindRemoveButtons();
+      }
+      if (modalInput) modalInput.value = "";
+      showToast(res.alreadyCovered ? "该目录已在白名单覆盖范围内" : "已添加并同步桌面端授权（约 2 秒生效）", "ok");
+    } catch (err) {
+      showToast(`添加失败：${err.message}`, "error");
+    }
+  };
+  addBtn?.addEventListener("click", () => void doAdd());
+  modalInput?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      void doAdd();
+    }
+  });
 }
 
 function openNewRoomModal() {
@@ -3425,7 +3576,13 @@ function bindEvents() {
       const idx = state.rooms.findIndex((r) => r.id === room.id);
       if (idx !== -1) state.rooms[idx] = updated;
       cwdInput.value = updated.cwd;
-      showToast("已更新工作区目录", "ok");
+      await loadToolEngineRoots();
+      showToast(
+        isCwdAuthorized(updated.cwd)
+          ? "已更新工作区目录（已同步桌面端授权）"
+          : "已更新工作区目录",
+        "ok"
+      );
     } catch (err) {
       cwdInput.value = room.cwd;
       showToast(`工作区无效：${err.message}`, "error");
@@ -3437,6 +3594,29 @@ function bindEvents() {
       event.preventDefault();
       cwdInput.blur();
     }
+  });
+
+  document.getElementById("room-cwd-auth-pill")?.addEventListener("click", async (event) => {
+    const action = event.currentTarget?.dataset?.action || "manage";
+    const room = activeRoom();
+    if (action === "grant" && room?.cwd) {
+      try {
+        const res = await api("/api/tool-engine/roots", {
+          method: "POST",
+          body: { path: room.cwd }
+        });
+        if (!res.ok) throw new Error(res.error || "放行失败");
+        await loadToolEngineRoots();
+        showToast("已放行当前工作区供桌面端读写（约 2 秒生效）", "ok");
+      } catch (err) {
+        showToast(`放行失败：${err.message}`, "error");
+      }
+      return;
+    }
+    openToolEngineRootsModal();
+  });
+  document.getElementById("btn-manage-roots")?.addEventListener("click", () => {
+    openToolEngineRootsModal();
   });
 
   document.getElementById("quote-cancel")?.addEventListener("click", clearQuote);
@@ -3600,7 +3780,7 @@ async function init() {
     showToast(`初始化房间失败：${err.message}`, "error");
   }
 
-  await Promise.all([pollHealth(), refreshPlugins(), refreshHappyConfig()]);
+  await Promise.all([pollHealth(), refreshPlugins(), refreshHappyConfig(), loadToolEngineRoots()]);
   setInterval(() => void pollHealth(), 5000);
   setTimeout(() => void checkRepoUpdate(false), 3500);
 }

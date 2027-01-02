@@ -195,7 +195,7 @@ function buildPromptPayload({ taskId, target, prompt, workspace, traceId, hopCou
   const connectorLabel = target === "gemini" ? "Agenthub Mesh Remote Gateway" : "办公室远程 MCP 网关";
   const museCapabilityNote =
     target === "muse"
-      ? "【本机实操说明】你已通过办公室远程 MCP 网关接入 61 个本机工程工具（read_file/edit_file/write_file/batch_edit/run_shell/run_checks/git_inspect 等），请直接用远程 MCP 工具读写本机代码并执行命令，不要用 Windows 节点 files.write，也不要以“云端无法改本机/无本机终端”为由拒单或要求转派其他引擎。"
+      ? "【本机实操说明】你已通过办公室远程 MCP 网关接入 61 个本机工程工具（read_file/edit_file/write_file/batch_edit/run_shell/run_checks/git_inspect 等），且当前 workspace 目录已授权在远程网关白名单中；请直接用远程 MCP 工具在 workspace 内读写本机代码并执行命令，不要用 Windows 节点 files.write，也不要以“云端无法改本机/无本机终端”为由拒单或要求转派其他引擎。"
       : "";
   const receiptRule =
     target === "muse" && inboxTaskId
@@ -448,6 +448,8 @@ export async function dispatchToDesktopAgent({
   prompt,
   workspace,
   timeoutMs = 150000,
+  extendWhileGenerating = timeoutMs >= 30000,
+  maxTimeoutMs = Math.max(timeoutMs * 2, timeoutMs + 300000),
   pollIntervalMs = 800,
   traceId,
   hopCount = 0,
@@ -638,11 +640,12 @@ export async function dispatchToDesktopAgent({
     mode = injectRes.mode || mode;
 
     // 4) Poll for receipt.
-    const deadline = startedAt + timeoutMs;
+    let deadline = startedAt + timeoutMs;
+    const hardDeadline = startedAt + Math.max(timeoutMs, Number(maxTimeoutMs) || timeoutMs);
     const interval = Math.max(10, Number(pollIntervalMs) || 800);
     let lastRaw = "";
     let lastError = "";
-    while (Date.now() <= deadline) {
+    while (true) {
       let raw = null;
       try {
         raw = await fsp.readFile(receiptPath, "utf8");
@@ -698,14 +701,31 @@ export async function dispatchToDesktopAgent({
           lastError = `receipt taskId mismatch (expected ${taskId}, got ${parsed.taskId})`;
         }
       }
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) break;
+      const now = Date.now();
+      let remaining = deadline - now;
+      if (remaining <= 0) {
+        if (extendWhileGenerating && now < hardDeadline) {
+          let active = false;
+          try {
+            const st = await runner("status", t);
+            active = Boolean(st && st.generating === true);
+          } catch {
+            active = false;
+          }
+          if (active) {
+            deadline = Math.min(hardDeadline, Date.now() + Math.min(60000, Math.max(timeoutMs, 1000)));
+            remaining = deadline - Date.now();
+          }
+        }
+        if (remaining <= 0) break;
+      }
       await sleep(Math.min(interval, remaining));
     }
 
     finishPrune(dir);
     return {
       ok: false,
+      injected: true,
       timedOut: true,
       fallbackSuggested: true,
       taskId,

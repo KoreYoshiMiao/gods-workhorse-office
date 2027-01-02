@@ -106,6 +106,55 @@ if (-not ('NativeUiaWin32' -as [type])) {
     $win32Src += "        }, IntPtr.Zero);`n"
     $win32Src += "        return found != 0 ? found : fallback;`n"
     $win32Src += "    }`n"
+    $win32Src += "    [DllImport(`"user32.dll`")]`n"
+    $win32Src += "    public static extern int GetWindowLong(IntPtr hWnd, int nIndex);`n"
+    $win32Src += "    [DllImport(`"user32.dll`")]`n"
+    $win32Src += "    public static extern bool GetLayeredWindowAttributes(IntPtr hWnd, out uint crKey, out byte bAlpha, out uint dwFlags);`n"
+    $win32Src += "    public static bool IsWindowTransparentHidden(IntPtr hWnd)`n"
+    $win32Src += "    {`n"
+    $win32Src += "        if (hWnd == IntPtr.Zero || !IsWindow(hWnd)) return true;`n"
+    $win32Src += "        if (!IsWindowVisible(hWnd)) return true;`n"
+    $win32Src += "        int ex = GetWindowLong(hWnd, -20);`n"
+    $win32Src += "        if ((ex & 0x00080000) != 0)`n"
+    $win32Src += "        {`n"
+    $win32Src += "            uint key = 0, flags = 0;`n"
+    $win32Src += "            byte alpha = 255;`n"
+    $win32Src += "            if (GetLayeredWindowAttributes(hWnd, out key, out alpha, out flags))`n"
+    $win32Src += "            {`n"
+    $win32Src += "                if ((flags & 2) != 0 && alpha == 0) return true;`n"
+    $win32Src += "            }`n"
+    $win32Src += "        }`n"
+    $win32Src += "        return false;`n"
+    $win32Src += "    }`n"
+    $win32Src += "    public static long FindLargestTopWindowByPidAndClass(uint targetPid, string targetClass, string titleHint, int minW, int minH)`n"
+    $win32Src += "    {`n"
+    $win32Src += "        long bestHwnd = 0;`n"
+    $win32Src += "        double bestScore = -1;`n"
+    $win32Src += "        EnumWindows((h, l) => {`n"
+    $win32Src += "            uint pid = 0;`n"
+    $win32Src += "            GetWindowThreadProcessId(h, out pid);`n"
+    $win32Src += "            if (pid != targetPid) return true;`n"
+    $win32Src += "            var cls = new System.Text.StringBuilder(128);`n"
+    $win32Src += "            GetClassName(h, cls, 128);`n"
+    $win32Src += "            if (cls.ToString() != targetClass) return true;`n"
+    $win32Src += "            if (!string.IsNullOrEmpty(titleHint))`n"
+    $win32Src += "            {`n"
+    $win32Src += "                var txt = new System.Text.StringBuilder(256);`n"
+    $win32Src += "                GetWindowText(h, txt, 256);`n"
+    $win32Src += "                if (!txt.ToString().Equals(titleHint, StringComparison.OrdinalIgnoreCase)) return true;`n"
+    $win32Src += "            }`n"
+    $win32Src += "            RECT r;`n"
+    $win32Src += "            if (!GetWindowRect(h, out r)) return true;`n"
+    $win32Src += "            int w = r.Right - r.Left;`n"
+    $win32Src += "            int hgt = r.Bottom - r.Top;`n"
+    $win32Src += "            if (w < minW || hgt < minH) return true;`n"
+    $win32Src += "            double score = (double)w * (double)hgt;`n"
+    $win32Src += "            if (IsWindowVisible(h) && !IsWindowTransparentHidden(h)) score += 100000000.0;`n"
+    $win32Src += "            if (score > bestScore) { bestScore = score; bestHwnd = h.ToInt64(); }`n"
+    $win32Src += "            return true;`n"
+    $win32Src += "        }, IntPtr.Zero);`n"
+    $win32Src += "        return bestHwnd;`n"
+    $win32Src += "    }`n"
     $win32Src += "    [StructLayout(LayoutKind.Sequential)]`n"
     $win32Src += "    public struct RECT`n"
     $win32Src += "    {`n"
@@ -116,7 +165,7 @@ if (-not ('NativeUiaWin32' -as [type])) {
     $win32Src += "    }`n"
     $win32Src += "}`n"
     $win32CacheDir = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'agenthub-mesh' } else { Join-Path ([System.IO.Path]::GetTempPath()) 'agenthub-mesh' }
-    $win32Dll = Join-Path $win32CacheDir 'NativeUiaWin32.v4.dll'
+    $win32Dll = Join-Path $win32CacheDir 'NativeUiaWin32.v5.dll'
     if (Test-Path $win32Dll) {
         try { Add-Type -Path $win32Dll -ErrorAction Stop } catch { }
     }
@@ -140,6 +189,10 @@ if (-not ('NativeUiaWin32' -as [type])) {
         try { Add-Type -TypeDefinition $win32Src -Language CSharp -ErrorAction Stop } catch { }
     }
 }
+
+try {
+    if ('NativeUiaWin32' -as [type]) { [void][NativeUiaWin32]::SetProcessDPIAware() }
+} catch { }
 
 function Emit([hashtable]$obj) {
     Write-Output ($obj | ConvertTo-Json -Compress -Depth 4)
@@ -532,6 +585,8 @@ function Read-PromptText([string]$file) {
 # ---------- 进程 / 窗口定位 ----------
 function Resolve-MuseWindow {
     $result = @{ hwnd = 0; pid = 0; title = '' }
+    $seen = New-Object 'System.Collections.Generic.HashSet[long]'
+    $candidates = New-Object System.Collections.ArrayList
     try {
         $procs = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue
         foreach ($p in $procs) {
@@ -541,32 +596,58 @@ function Resolve-MuseWindow {
                 if ($p.ProcessId -eq 0) { continue }
                 $win = Get-Process -Id ([int]$p.ProcessId) -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
                 if ($null -ne $win) {
-                    $result.hwnd = [long]$win.MainWindowHandle
-                    $result.pid = [int]$p.ProcessId
-                    $result.title = [string]$win.MainWindowTitle
-                    return $result
+                    $mh = [long]$win.MainWindowHandle
+                    if ($mh -ne 0 -and $seen.Add($mh)) {
+                        [void]$candidates.Add(@{ hwnd = $mh; pid = [int]$p.ProcessId; title = [string]$win.MainWindowTitle })
+                    }
                 }
                 # WebView2 host window is often hidden or detached from MainWindowHandle; use EnumWindows by PID.
                 $eh = [NativeUiaWin32]::FindTopWindowByPidAndClass([uint32]$p.ProcessId, 'Chrome_WidgetWin_1', 'Hatch')
-                if ($eh -ne 0) {
-                    $result.hwnd = [long]$eh
-                    $result.pid = [int]$p.ProcessId
-                    $result.title = 'Hatch'
-                    return $result
+                if ($eh -ne 0 -and $seen.Add([long]$eh)) {
+                    [void]$candidates.Add(@{ hwnd = [long]$eh; pid = [int]$p.ProcessId; title = 'Hatch' })
                 }
             } catch { }
         }
     } catch { }
     try {
-        $all = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }
-        $hatch = $all | Where-Object { $_.MainWindowTitle -eq 'Hatch' } | Select-Object -First 1
-        if ($null -ne $hatch) {
-            $result.hwnd = [long]$hatch.MainWindowHandle
-            $result.pid = [int]$hatch.Id
-            $result.title = [string]$hatch.MainWindowTitle
-            return $result
+        $all = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'Hatch' }
+        foreach ($hatch in $all) {
+            $hh = [long]$hatch.MainWindowHandle
+            if ($hh -ne 0 -and $seen.Add($hh)) {
+                [void]$candidates.Add(@{ hwnd = $hh; pid = [int]$hatch.Id; title = [string]$hatch.MainWindowTitle })
+            }
         }
     } catch { }
+    $bestScore = [double]-1
+    foreach ($cand in $candidates) {
+        try {
+            $ch = [long]$cand.hwnd
+            $ptr = [IntPtr]$ch
+            if (-not [NativeUiaWin32]::IsWindow($ptr)) { continue }
+            $vis = $false
+            try { $vis = [NativeUiaWin32]::IsWindowVisible($ptr) } catch { $vis = $false }
+            $iconic = $false
+            try { $iconic = [NativeUiaWin32]::IsIconic($ptr) } catch { $iconic = $false }
+            $rect = New-Object NativeUiaWin32+RECT
+            $rectOk = $false
+            try { $rectOk = [NativeUiaWin32]::GetWindowRect($ptr, [ref]$rect) } catch { $rectOk = $false }
+            $w = if ($rectOk) { $rect.Right - $rect.Left } else { 0 }
+            $h = if ($rectOk) { $rect.Bottom - $rect.Top } else { 0 }
+            $area = if ($iconic) { 500000.0 } else { [double]([Math]::Max(0, $w) * [Math]::Max(0, $h)) }
+            $bigEnough = ($w -ge 300 -and $h -ge 200)
+            $titleBonus = if ([string]$cand.title -eq 'Hatch') { 100000.0 } else { 0.0 }
+            $score = $area + $titleBonus
+            if ($vis -and (-not $iconic) -and $bigEnough) { $score += 100000000.0 }
+            elseif ((-not $iconic) -and $bigEnough) { $score += 10000000.0 }
+            elseif ($vis -and (-not $iconic)) { $score += 1000000.0 }
+            if ($score -gt $bestScore) {
+                $bestScore = $score
+                $result.hwnd = $ch
+                $result.pid = [int]$cand.pid
+                $result.title = [string]$cand.title
+            }
+        } catch { }
+    }
     return $result
 }
 
@@ -589,14 +670,44 @@ $GeminiSendRegex = '发送|傳送|Send'
 $GeminiStopRegex = '停止回答|停止生成|Stop'
 $VoiceExcludeRegex = '语音|Voice'
 
+function Resolve-MuseHostWindow {
+    try {
+        $procs = Get-Process -Name 'Muse.Root' -ErrorAction SilentlyContinue
+        foreach ($p in $procs) {
+            try {
+                $hh = [NativeUiaWin32]::FindLargestTopWindowByPidAndClass([uint32]$p.Id, 'WinUIDesktopWin32WindowClass', 'Muse', 400, 300)
+                if ($hh -ne 0) { return [long]$hh }
+            } catch { }
+        }
+    } catch { }
+    return [long]0
+}
+
+function Test-MuseWindowHidden([long]$hatchHwnd, [long]$hostHwnd) {
+    if ($hatchHwnd -eq 0) { return $true }
+    # WinUI 3 + WebView2 DirectComposition keeps the inner Hatch HWND permanently layered at alpha=0;
+    # the real visibility state lives on the 1000x681 Muse.Root host window whenever present.
+    if ($hostHwnd -ne 0) {
+        try {
+            return [NativeUiaWin32]::IsWindowTransparentHidden([IntPtr]$hostHwnd)
+        } catch { }
+    }
+    try {
+        return [NativeUiaWin32]::IsWindowTransparentHidden([IntPtr]$hatchHwnd)
+    } catch { }
+    return $false
+}
+
 function Get-MuseState {
     $win = Resolve-MuseWindow
-    $state = @{ found = $false; hwnd = 0; minimized = $false; root = $null; input = $null; inputFound = $false; generating = $false }
+    $hostHwnd = Resolve-MuseHostWindow
+    $state = @{ found = $false; hwnd = 0; hostHwnd = $hostHwnd; minimized = $false; hidden = $false; root = $null; input = $null; inputFound = $false; generating = $false }
     $hwnd = [long]$win.hwnd
     if ($hwnd -eq 0) { return $state }
     $state.found = $true
     $state.hwnd = $hwnd
-    $state.minimized = Test-WindowMinimized $hwnd
+    $state.minimized = (Test-WindowMinimized $hwnd) -or ($hostHwnd -ne 0 -and (Test-WindowMinimized $hostHwnd))
+    $state.hidden = Test-MuseWindowHidden $hwnd $hostHwnd
     $root = Get-UiaRootForHwnd $hwnd
     $state.root = $root
     $edits = Find-ElementsByRegex $root 'Edit' $MuseEditRegex
@@ -624,11 +735,13 @@ function Get-MuseState {
 function Get-MuseStatus {
     $state = Get-MuseState
     if (-not $state.found) {
-        return @{ ok = $true; target = 'muse'; running = $false; hwnd = 0; minimized = $false; uiaActive = $false; mode = 'uia'; generating = $false; inputFound = $false }
+        return @{ ok = $true; target = 'muse'; running = $false; hwnd = 0; hostHwnd = [long]$state.hostHwnd; minimized = $false; hidden = $false; uiaActive = $false; mode = 'uia'; generating = $false; inputFound = $false }
     }
+    $isHidden = [bool]$state.hidden
+    $isMin = [bool]$state.minimized
     return @{
-        ok = $true; target = 'muse'; running = $true; hwnd = [long]$state.hwnd;
-        minimized = [bool]$state.minimized; uiaActive = [bool]$state.inputFound; mode = 'uia';
+        ok = $true; target = 'muse'; running = $true; hwnd = [long]$state.hwnd; hostHwnd = [long]$state.hostHwnd;
+        minimized = $isMin; hidden = $isHidden; uiaActive = [bool]($state.inputFound -and (-not $isHidden)); mode = 'uia';
         generating = [bool]$state.generating; inputFound = [bool]$state.inputFound
     }
 }
@@ -684,13 +797,20 @@ function Invoke-ForceForeground([IntPtr]$ptr) {
 }
 
 function Focus-TargetWindowSafely([long]$targetHwnd, [int]$retries = 3, [string]$targetName = '') {
-    if ($targetHwnd -eq 0) { return $false }
-    $ptr = [IntPtr]$targetHwnd
+    $ptr = if ($targetHwnd -ne 0) { [IntPtr]$targetHwnd } else { [IntPtr]::Zero }
     if ($targetName -eq 'muse') {
-        $mRoot = Get-Process -Name 'Muse.Root' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-        if ($null -ne $mRoot) { $ptr = [IntPtr]$mRoot.MainWindowHandle }
+        # Prefer the real visible 1000x681 Muse.Root host window (NEVER the 84x72 floating pill!).
+        $hostHwnd = Resolve-MuseHostWindow
+        if ($hostHwnd -ne 0) {
+            try {
+                if (-not [NativeUiaWin32]::IsWindowTransparentHidden([IntPtr]$hostHwnd)) {
+                    $ptr = [IntPtr]$hostHwnd
+                }
+            } catch { }
+        }
     }
-    if (-not [NativeUiaWin32]::IsWindow($ptr)) { return $false }
+    if ($ptr -eq [IntPtr]::Zero -or (-not [NativeUiaWin32]::IsWindow($ptr))) { return $false }
+    $effectiveHwnd = [long]$ptr.ToInt64()
     for ($i = 0; $i -lt $retries; $i++) {
         try {
             if ([NativeUiaWin32]::IsIconic($ptr)) { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 9) }
@@ -698,12 +818,12 @@ function Focus-TargetWindowSafely([long]$targetHwnd, [int]$retries = 3, [string]
             Invoke-ForceForeground $ptr
         } catch { }
         Sleep-Safe 100
-        if (Test-ForegroundBelongsToTarget $targetHwnd $targetName) { return $true }
+        if (Test-ForegroundBelongsToTarget $effectiveHwnd $targetName) { return $true }
         try {
             [NativeUiaWin32]::SwitchToThisWindow($ptr, $true)
         } catch { }
         Sleep-Safe 100
-        if (Test-ForegroundBelongsToTarget $targetHwnd $targetName) { return $true }
+        if (Test-ForegroundBelongsToTarget $effectiveHwnd $targetName) { return $true }
     }
     return $false
 }
@@ -720,111 +840,203 @@ function Restore-WindowFocusSafely([IntPtr]$hwnd) {
     } catch { }
 }
 
+function Test-MusePromptSubmitted([long]$hwnd, [string]$prompt) {
+    $postRoot = Get-UiaRootForHwnd $hwnd
+    $postGen = Test-Generating $postRoot $MuseStopRegex
+    if ($postGen) { return @{ submitted = $true; root = $postRoot; generating = $true; value = '' } }
+    $postEdits = Find-ElementsByRegex $postRoot 'Edit' $MuseEditRegex
+    $postVal = if ($postEdits.Count -gt 0) { Get-ValueReadback $postEdits[0] } else { '' }
+    $stillPresent = Test-PromptReadbackMatched $postVal $prompt
+    return @{ submitted = (-not $stillPresent); root = $postRoot; generating = $false; value = $postVal }
+}
+
+function Invoke-MusePasteAndSubmit([long]$hwnd, $state, [string]$prompt) {
+    $prevFg = [IntPtr]::Zero
+    $prevClip = $null
+    $clipSaved = $false
+    try {
+        try { $prevFg = [NativeUiaWin32]::GetForegroundWindow() } catch { }
+        try {
+            $c = Get-Clipboard -Raw -ErrorAction SilentlyContinue
+            if ($c -is [string]) { $prevClip = $c; $clipSaved = $true }
+        } catch { $clipSaved = $false }
+        if (-not (Focus-TargetWindowSafely $hwnd 3 'muse')) {
+            return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'foreground window mismatch; aborted paste to protect user active window' }
+        }
+        $freshRoot = Get-UiaRootForHwnd $hwnd
+        $freshEdits = Find-ElementsByRegex $freshRoot 'Edit' $MuseEditRegex
+        $targetInput = if ($freshEdits.Count -gt 0) { $freshEdits[0] } else { $state.input }
+        try { $targetInput.SetFocus() } catch { }
+        Sleep-Safe 60
+        try {
+            $er = Get-ElementRect $targetInput
+            if (Is-VisibleRect $er) {
+                $cx = [int]($er.Left + [Math]::Min(80.0, $er.Width / 2.0))
+                $cy = [int]($er.Top + [Math]::Min(30.0, $er.Height / 2.0))
+                if ($cx -gt 0 -and $cy -gt 0) {
+                    [void][NativeUiaWin32]::SetCursorPos($cx, $cy)
+                    Sleep-Safe 40
+                    [NativeUiaWin32]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                    Sleep-Safe 30
+                    [NativeUiaWin32]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                    Sleep-Safe 60
+                }
+            }
+        } catch { }
+        Sleep-Safe 80
+        if (-not (Test-ForegroundBelongsToTarget $hwnd 'muse')) {
+            Sleep-Safe 120
+            if (-not (Focus-TargetWindowSafely $hwnd 2 'muse')) {
+                return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'foreground lost before paste; aborted to protect user active window' }
+            }
+        }
+        try { Set-Clipboard -Value $prompt -ErrorAction Stop } catch { }
+        Sleep-Safe 80
+        try {
+            [System.Windows.Forms.SendKeys]::SendWait('^a')
+            Sleep-Safe 40
+        } catch { }
+        $pasted = Send-PasteV
+        if (-not $pasted) {
+            return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'paste failed' }
+        }
+        Sleep-Safe 250
+        $sendRoot = Get-UiaRootForHwnd $hwnd
+        $sendBtn = Find-ActionButton $sendRoot $MuseSendRegex $VoiceExcludeRegex
+        if ($null -ne $sendBtn) {
+            $clicked = Focus-InputViaClick $sendBtn
+            if (-not $clicked) { [void](Invoke-Pattern $sendBtn) }
+        } elseif (Test-ForegroundBelongsToTarget $hwnd 'muse') {
+            Send-EnterKey | Out-Null
+        }
+        Sleep-Safe 450
+        $chk1 = Test-MusePromptSubmitted $hwnd $prompt
+        if (-not $chk1.submitted) {
+            $retryEdits = Find-ElementsByRegex $chk1.root 'Edit' $MuseEditRegex
+            $retryInput = if ($retryEdits.Count -gt 0) { $retryEdits[0] } else { $targetInput }
+            if (Test-ForegroundBelongsToTarget $hwnd 'muse') {
+                Focus-InputViaClick $retryInput | Out-Null
+                Sleep-Safe 60
+                Send-EnterKey | Out-Null
+                Sleep-Safe 450
+            }
+            $chk2 = Test-MusePromptSubmitted $hwnd $prompt
+            if (-not $chk2.submitted) {
+                return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'muse send did not submit prompt' }
+            }
+        }
+        return @{ ok = $true; target = 'muse'; mode = 'uia-paste'; injected = $true }
+    } catch {
+        return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = $_.Exception.Message }
+    } finally {
+        try {
+            if ($prevFg -ne [IntPtr]::Zero -and [NativeUiaWin32]::IsWindow($prevFg)) { Restore-WindowFocusSafely $prevFg }
+        } catch { }
+        try {
+            if ($clipSaved) {
+                if ($null -eq $prevClip) { Set-Clipboard -Value '' } else { Set-Clipboard -Value ([string]$prevClip) }
+            }
+        } catch { }
+    }
+}
+
 function Invoke-MuseInjection {
     $state = Get-MuseState
     if (-not $state.found) { return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = 'muse window not found' } }
-    if (-not $state.inputFound) {
-        # Muse may currently display a space/subpage (e.g., 旁聊档案馆) where chat input is collapsed.
-        $openChatBtn = Find-ActionButton $state.root '打开并排聊天|打开聊天|聊天 打开聊天|Open side-by-side chat|Open chat|^聊天$' '档案馆|记录'
-        if ($null -ne $openChatBtn) {
-            [void](Invoke-Pattern $openChatBtn)
-            for ($i = 0; $i -lt 8; $i++) {
+    if ($state.hidden -or $state.minimized -or (-not $state.inputFound)) {
+        try {
+            Start-Process -FilePath 'explorer.exe' -ArgumentList 'shell:AppsFolder\Facebook.Muse_8xx8rvfyw5nnt!App' -ErrorAction SilentlyContinue | Out-Null
+        } catch { }
+        $wakeDeadline = [DateTime]::UtcNow.AddSeconds(8)
+        $triedOpenChat = $false
+        while ([DateTime]::UtcNow -lt $wakeDeadline) {
+            Sleep-Safe 250
+            $state = Get-MuseState
+            if (-not $state.found) { continue }
+            if ([long]$state.hostHwnd -ne 0 -and (Test-WindowMinimized ([long]$state.hostHwnd))) {
+                try { [void][NativeUiaWin32]::ShowWindowAsync([IntPtr]([long]$state.hostHwnd), 9) } catch { }
+            }
+            if ((-not $state.hidden) -and (-not $state.inputFound) -and (-not $triedOpenChat) -and $null -ne $state.root) {
+                $openChatBtn = Find-ActionButton $state.root '打开并排聊天|打开聊天|聊天 打开聊天|Open side-by-side chat|Open chat|^聊天$' '档案馆|记录'
+                if ($null -ne $openChatBtn) {
+                    [void](Invoke-Pattern $openChatBtn)
+                    $triedOpenChat = $true
+                }
+            }
+            if ((-not $state.hidden) -and (-not $state.minimized) -and $state.inputFound) {
                 Sleep-Safe 300
-                $state = Get-MuseState
-                if ($state.inputFound) { break }
+                break
             }
         }
     }
+    if (-not $state.found) { return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = 'muse window lost after wake' } }
+    if ($state.hidden) { return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = 'muse main window remained hidden/transparent (alpha=0) after wake' } }
     if (-not $state.inputFound) { return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = 'muse input (Edit) not found' } }
     $prompt = Read-PromptText $PromptFile
     if ($null -eq $prompt) { return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = ('PromptFile missing: ' + $PromptFile) } }
 
-    # 纯 UIA 注入：SetValue，失败或读回为空则走安全粘贴兜底（Muse React/Lexical 输入框 SetValue 无效）。
+    # 纯 UIA 注入：SetValue 后必须验证是否真正提交；失败或仍停在输入框则走 Ctrl+A + 粘贴 + 真实点击发送兜底。
     $readback = ''
     $setOk = Set-ValuePattern $state.input $prompt
     if ($setOk) {
         Sleep-Safe 120
         $readback = Get-ValueReadback $state.input
     }
-    $usedPaste = $false
     if (-not $setOk -or (-not (Test-PromptReadbackMatched $readback $prompt))) {
-        $usedPaste = $true
-        $prevFg = [IntPtr]::Zero
-        $prevClip = $null
-        $clipSaved = $false
-        try {
-            try { $prevFg = [NativeUiaWin32]::GetForegroundWindow() } catch { }
-            try {
-                $c = Get-Clipboard -Raw -ErrorAction SilentlyContinue
-                if ($c -is [string]) { $prevClip = $c; $clipSaved = $true }
-            } catch { $clipSaved = $false }
-            if (-not (Focus-TargetWindowSafely ([long]$state.hwnd) 3 'muse')) {
-                return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'foreground window mismatch; aborted paste to protect user active window' }
-            }
-            try { $state.input.SetFocus() } catch { }
-            Sleep-Safe 60
-            Focus-InputViaClick $state.input | Out-Null
-            Sleep-Safe 80
-            if (-not (Test-ForegroundBelongsToTarget ([long]$state.hwnd) 'muse')) {
-                return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'foreground lost before paste; aborted to protect user active window' }
-            }
-            try { Set-Clipboard -Value $prompt -ErrorAction Stop } catch { }
-            Sleep-Safe 80
-            $pasted = Send-PasteV
-            if (-not $pasted) {
-                return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = 'paste failed' }
-            }
-            Sleep-Safe 250
-            $state.root = Get-UiaRootForHwnd $state.hwnd
-            $sendBtn = Find-ActionButton $state.root $MuseSendRegex $VoiceExcludeRegex
-            if ($null -ne $sendBtn) {
-                $invoked = Invoke-Pattern $sendBtn
-                if (-not $invoked) {
-                    Focus-InputViaClick $sendBtn | Out-Null
-                }
-            } elseif (Test-ForegroundBelongsToTarget ([long]$state.hwnd) 'muse') {
-                Send-EnterKey | Out-Null
-            }
-            Sleep-Safe 150
-        } catch {
-            return @{ ok = $false; target = 'muse'; mode = 'uia-paste'; injected = $false; error = $_.Exception.Message }
-        } finally {
-            try {
-                if ($prevFg -ne [IntPtr]::Zero -and [NativeUiaWin32]::IsWindow($prevFg)) { Restore-WindowFocusSafely $prevFg }
-            } catch { }
-            try {
-                if ($clipSaved) {
-                    if ($null -eq $prevClip) { Set-Clipboard -Value '' } else { Set-Clipboard -Value ([string]$prevClip) }
-                }
-            } catch { }
-        }
-        return @{ ok = $true; target = 'muse'; mode = 'uia-paste'; injected = $true }
+        return Invoke-MusePasteAndSubmit ([long]$state.hwnd) $state $prompt
     }
 
     Sleep-Safe 130
     $sendBtn = Find-ActionButton $state.root $MuseSendRegex $VoiceExcludeRegex
     if ($null -ne $sendBtn) {
         $invoked = Invoke-Pattern $sendBtn
-        if (-not $invoked) { return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = 'InvokePattern.Invoke failed' } }
-    } else {
-        $prevFg = [IntPtr]::Zero
-        try { $prevFg = [NativeUiaWin32]::GetForegroundWindow() } catch { }
-        try {
-            if (Focus-TargetWindowSafely ([long]$state.hwnd) 3) {
-                Focus-InputViaClick $state.input | Out-Null
-                Sleep-Safe 80
-                if (Test-ForegroundBelongsToTarget ([long]$state.hwnd)) { Send-EnterKey | Out-Null }
-                Sleep-Safe 120
-            } else {
-                return @{ ok = $false; target = 'muse'; mode = 'uia'; injected = $false; error = 'foreground window mismatch; aborted Enter' }
+        if ($invoked) {
+            for ($p = 0; $p -lt 5; $p++) {
+                Sleep-Safe 300
+                $chk = Test-MusePromptSubmitted ([long]$state.hwnd) $prompt
+                if ($chk.submitted) {
+                    return @{ ok = $true; target = 'muse'; mode = 'uia'; injected = $true }
+                }
             }
-        } finally {
-            try {
-                if ($prevFg -ne [IntPtr]::Zero -and [NativeUiaWin32]::IsWindow($prevFg)) { Restore-WindowFocusSafely $prevFg }
-            } catch { }
         }
     }
-    return @{ ok = $true; target = 'muse'; mode = 'uia'; injected = $true }
+    # Light focus + click Send / Enter retry before resorting to clipboard paste.
+    $prevFgLight = [IntPtr]::Zero
+    try { $prevFgLight = [NativeUiaWin32]::GetForegroundWindow() } catch { }
+    try {
+        if (Focus-TargetWindowSafely ([long]$state.hwnd) 2 'muse') {
+            $lightRoot = Get-UiaRootForHwnd ([long]$state.hwnd)
+            $lightSend = Find-ActionButton $lightRoot $MuseSendRegex $VoiceExcludeRegex
+            if ($null -ne $lightSend) {
+                [void](Focus-InputViaClick $lightSend)
+                for ($p = 0; $p -lt 4; $p++) {
+                    Sleep-Safe 300
+                    $chkL = Test-MusePromptSubmitted ([long]$state.hwnd) $prompt
+                    if ($chkL.submitted) {
+                        return @{ ok = $true; target = 'muse'; mode = 'uia-click'; injected = $true }
+                    }
+                }
+            }
+            $lightEdits = Find-ElementsByRegex $lightRoot 'Edit' $MuseEditRegex
+            if ($lightEdits.Count -gt 0 -and (Test-ForegroundBelongsToTarget ([long]$state.hwnd) 'muse')) {
+                try { $lightEdits[0].SetFocus() } catch { }
+                Sleep-Safe 60
+                Send-EnterKey | Out-Null
+                for ($p = 0; $p -lt 4; $p++) {
+                    Sleep-Safe 300
+                    $chkE = Test-MusePromptSubmitted ([long]$state.hwnd) $prompt
+                    if ($chkE.submitted) {
+                        return @{ ok = $true; target = 'muse'; mode = 'uia-enter'; injected = $true }
+                    }
+                }
+            }
+        }
+    } finally {
+        try {
+            if ($prevFgLight -ne [IntPtr]::Zero -and [NativeUiaWin32]::IsWindow($prevFgLight)) { Restore-WindowFocusSafely $prevFgLight }
+        } catch { }
+    }
+    return Invoke-MusePasteAndSubmit ([long]$state.hwnd) $state $prompt
 }
 
 # ---------- Gemini ----------
@@ -1225,60 +1437,52 @@ function Invoke-WakeWindow([string]$targetName) {
     $waitMs = 250
     if ($targetName -eq 'muse') {
         try {
-            $mRoot = Get-Process -Name 'Muse.Root' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-            $mRootHwnd = if ($null -ne $mRoot) { [long]$mRoot.MainWindowHandle } else { [long]0 }
             $mState = Get-MuseState
-            $hwnd = if ($mRootHwnd -ne 0) { $mRootHwnd } else { [long]$mState.hwnd }
-            $isVisible = $false
-            if ($mRootHwnd -ne 0) {
-                try { $isVisible = [NativeUiaWin32]::IsWindowVisible([IntPtr]$mRootHwnd) } catch { $isVisible = $false }
-            }
-            $isIconic = $false
-            if ($hwnd -ne 0) {
-                try { $isIconic = [NativeUiaWin32]::IsIconic([IntPtr]$hwnd) } catch { $isIconic = $false }
-            }
-            $needsActivate = ($mRootHwnd -eq 0) -or (-not $isVisible) -or $isIconic -or (-not [bool]$mState.inputFound)
-            if ($needsActivate) {
+            $hwnd = [long]$mState.hwnd
+            $hostHwnd = [long]$mState.hostHwnd
+
+            # If hidden (including Hatch alpha=0 or Muse.Root 1000x681 host hidden), minimized, or no input:
+            # trigger the official shell:AppsFolder activation so WinUI3 OnActivated unhides host & makes Hatch opaque.
+            if ([bool]$mState.hidden -or [bool]$mState.minimized -or (-not [bool]$mState.inputFound) -or $hwnd -eq 0) {
                 try {
                     Start-Process -FilePath 'explorer.exe' -ArgumentList 'shell:AppsFolder\Facebook.Muse_8xx8rvfyw5nnt!App' -ErrorAction SilentlyContinue | Out-Null
                 } catch { }
-                $handleDeadline = [DateTime]::UtcNow.AddMilliseconds(2500)
-                while ([DateTime]::UtcNow -lt $handleDeadline) {
-                    $mRoot = Get-Process -Name 'Muse.Root' -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-                    if ($null -ne $mRoot) {
-                        $mRootHwnd = [long]$mRoot.MainWindowHandle
-                        $hwnd = $mRootHwnd
+                $pollDeadline = [DateTime]::UtcNow.AddSeconds(8)
+                $triedOpenChat = $false
+                while ([DateTime]::UtcNow -lt $pollDeadline) {
+                    Sleep-Safe 250
+                    $mState = Get-MuseState
+                    if ([long]$mState.hwnd -ne 0) { $hwnd = [long]$mState.hwnd }
+                    if ([long]$mState.hostHwnd -ne 0) { $hostHwnd = [long]$mState.hostHwnd }
+                    if ($hostHwnd -ne 0 -and (Test-WindowMinimized $hostHwnd)) {
+                        try { [void][NativeUiaWin32]::ShowWindowAsync([IntPtr]$hostHwnd, 9) } catch { }
+                    }
+                    if ($hwnd -ne 0 -and (-not [bool]$mState.hidden) -and (-not [bool]$mState.inputFound) -and (-not $triedOpenChat) -and $null -ne $mState.root) {
+                        $openChatBtn = Find-ActionButton $mState.root '打开并排聊天|打开聊天|聊天 打开聊天|Open side-by-side chat|Open chat|^聊天$' '档案馆|记录'
+                        if ($null -ne $openChatBtn) {
+                            [void](Invoke-Pattern $openChatBtn)
+                            $triedOpenChat = $true
+                        }
+                    }
+                    if ((-not [bool]$mState.hidden) -and [bool]$mState.inputFound) {
+                        Sleep-Safe 300
                         break
                     }
-                    $mwin = Resolve-MuseWindow
-                    if ([long]$mwin.hwnd -ne 0) {
-                        $hwnd = [long]$mwin.hwnd
-                        break
-                    }
-                    Sleep-Safe 200
                 }
             }
+            if ([long]$mState.hwnd -ne 0) { $hwnd = [long]$mState.hwnd }
+            if ([long]$mState.hostHwnd -ne 0) { $hostHwnd = [long]$mState.hostHwnd }
+            $isHidden = [bool]$mState.hidden
+            $isReady = ((-not $isHidden) -and [bool]$mState.inputFound)
             if ($hwnd -eq 0) {
-                return @{ ok = $false; target = 'muse'; woke = $false; hwnd = 0; inputFound = $false; error = 'window not found' }
+                return @{ ok = $false; target = 'muse'; woke = $false; hwnd = 0; hostHwnd = $hostHwnd; hidden = $true; inputFound = $false; uiaActive = $false; error = 'window not found' }
             }
-            $ptr = [IntPtr]$hwnd
-            try { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 9) } catch { } # SW_RESTORE
-            try { [void][NativeUiaWin32]::ShowWindowAsync($ptr, 5) } catch { } # SW_SHOW
-            try { [void][NativeUiaWin32]::BringWindowToTop($ptr) } catch { }
-            Invoke-ForceForeground $ptr
-            if (-not (Test-ForegroundBelongsToTarget $hwnd 'muse')) {
-                [void](Focus-TargetWindowSafely $hwnd 2 'muse')
+            return @{
+                ok = $isReady; target = 'muse'; woke = $true; hwnd = [long]$hwnd; hostHwnd = [long]$hostHwnd;
+                hidden = $isHidden; inputFound = [bool]$mState.inputFound; uiaActive = $isReady
             }
-            $pollDeadline = [DateTime]::UtcNow.AddSeconds(5)
-            $mState = Get-MuseState
-            while ((-not [bool]$mState.inputFound) -and ([DateTime]::UtcNow -lt $pollDeadline)) {
-                Sleep-Safe 250
-                $mState = Get-MuseState
-            }
-            if ($mState.hwnd -ne 0 -and $hwnd -eq 0) { $hwnd = [long]$mState.hwnd }
-            return @{ ok = $true; target = 'muse'; woke = $true; hwnd = [long]$hwnd; inputFound = [bool]$mState.inputFound }
         } catch {
-            return @{ ok = $false; target = 'muse'; woke = $false; hwnd = [long]$hwnd; inputFound = $false; error = $_.Exception.Message }
+            return @{ ok = $false; target = 'muse'; woke = $false; hwnd = [long]$hwnd; hostHwnd = [long]0; hidden = $true; inputFound = $false; uiaActive = $false; error = $_.Exception.Message }
         } finally {
             try {
                 if ($prevFg -ne [IntPtr]::Zero -and $prevFg -ne [IntPtr]$hwnd -and [NativeUiaWin32]::IsWindow($prevFg)) {
