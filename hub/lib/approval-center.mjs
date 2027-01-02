@@ -104,8 +104,12 @@ const TRUNCATION_SUFFIX = "…";
 // 基础工具
 // ---------------------------------------------------------------------------
 
+let lastTimestampMs = 0;
+
 function nowIso() {
-  return new Date().toISOString();
+  const now = Date.now();
+  lastTimestampMs = now > lastTimestampMs ? now : lastTimestampMs + 1;
+  return new Date(lastTimestampMs).toISOString();
 }
 
 function isPlainObject(value) {
